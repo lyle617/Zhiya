@@ -1,0 +1,105 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+/test-results/
+/playwright-report/
+
+# next.js
+/.next/
+/.vinext/
+/out/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# local environment
+.env*
+!.env.example
+
+# local persistent data
+/data/*.db*
+/storage/resources/
+
+# deployment and generated files
+.vercel
+/certs/
+next-env.d.ts
+*.tsbuildinfo
+*.visual-check.*
+/dist/
+/.wrangler/
+/outputs/
+/work/
+
+# local speech recognition runtime
+services/funasr_bridge/.venv/
+**/__pycache__/
+*.pyc
+data/textbook-content.json
+
+# Independent upstream clones; exact sources are recorded in sources.lock.json.
+/upstream/
+
+# Desktop integration dependencies and local build/runtime output.
+**/node_modules/
+**/node_modules
+**/release/
+/desktop/.local-data/
+/desktop/artifacts/
+/web/data/
+/web/artifacts/
+/web/.env.local
+
+# Private local context, implementation history and uploaded attachments.
+/AGENTS.md
+/CLAUDE.md
+/.codex-attachments/
+/.openai/
+/.superpowers/
+/docs/
+/web/deploy/vps/
+
+# Family records, imported textbooks and generated files.
+/data/
+/config/
+/storage/
+**/artifacts/
+**/backups/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+*.pdf
+*.zip
+*.tar
+*.tar.gz
+*.tar.zst
+
+# Keys, credentials and local tool configuration.
+*.key
+*.p12
+*.pfx
+*.jks
+**/credentials.json
+**/*-credentials.json
+**/*-credentials.txt
+**/service-account*.json
+/.vscode/
+/.idea/

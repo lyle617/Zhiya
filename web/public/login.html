@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" data-registration="true">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>登录 · 知芽</title>
+  <link rel="stylesheet" href="/public/login.css">
+  <link rel="stylesheet" href="/public/theme.css">
+  <script src="/public/login.js" defer></script>
+</head>
+<body>
+  <header class="auth-header">
+    <div class="site-brand"><strong class="brand-mark">知芽</strong><span>家庭学习工作台</span></div>
+  </header>
+  <main class="auth-main">
+    <div class="auth-modes" role="group" aria-label="账号入口">
+      <button class="btn" id="loginTab" type="button" aria-pressed="true">登录</button>
+      <button class="btn" id="registerTab" type="button" aria-pressed="false" hidden>创建家庭</button>
+    </div>
+    <h1 id="formTitle">登录工作台</h1>
+    <form id="authForm" aria-labelledby="formTitle">
+      <div class="register-fields" id="registerFields" hidden>
+        <label for="familyName">家庭名称</label>
+        <input id="familyName" maxlength="80">
+        <label for="displayName">家长称呼</label>
+        <input id="displayName" maxlength="80">
+      </div>
+      <label for="username">用户名</label>
+      <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="80" required>
+      <label for="password">密码</label>
+      <div class="password-field">
+        <input id="password" type="password" autocomplete="current-password" maxlength="256" required>
+        <button class="btn" id="togglePassword" type="button" aria-pressed="false">显示密码</button>
+      </div>
+      <p id="authMessage" role="status" aria-live="polite"></p>
+      <button class="btn primary" id="submitButton" type="submit">登录</button>
+    </form>
+    <p class="account-note" id="formHint">忘记密码时，请联系家长或管理员。</p>
+  </main>
+</body>
+</html>

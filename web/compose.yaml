@@ -1,0 +1,37 @@
+services:
+  workbench:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3004:3004"
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3004}
+      SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://127.0.0.1:8080/v1}
+      SUB2API_MODEL: ${SUB2API_MODEL:-gpt-6.1-terra}
+      SUB2API_API_KEY: ${SUB2API_API_KEY:-}
+      SUB2API_REVIEW_VERIFIER_MODEL: ${SUB2API_REVIEW_VERIFIER_MODEL:-gpt-6.2-sol}
+      SUB2API_REVIEW_VERIFIER_API_KEY: ${SUB2API_REVIEW_VERIFIER_API_KEY:-}
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      MINIMAX_BASE_URL: ${MINIMAX_BASE_URL:-https://api.minimax.cn/v1}
+      MINIMAX_TTS_MODEL: ${MINIMAX_TTS_MODEL:-speech-2.8-turbo}
+      MINIMAX_VOICE_ID: ${MINIMAX_VOICE_ID:-Chinese (Mandarin)_Gentle_Senior}
+      MINIMAX_TIMEOUT_MS: ${MINIMAX_TIMEOUT_MS:-15000}
+      WEB_ADMIN_USERNAME: ${WEB_ADMIN_USERNAME:-}
+      WEB_ADMIN_PASSWORD: ${WEB_ADMIN_PASSWORD:-}
+      WEB_ADMIN_NAME: ${WEB_ADMIN_NAME:-超级管理员}
+      WEB_PDF_CONCURRENCY: ${WEB_PDF_CONCURRENCY:-2}
+      WEB_DATA_DIR: /data
+      WEB_REGISTRATION: ${WEB_REGISTRATION:-open}
+    volumes:
+      - type: bind
+        source: ${WEB_HOST_DATA_DIR:-./data}
+        target: /data
+        bind:
+          create_host_path: false
+          propagation: rslave
+    shm_size: 1gb
+    security_opt:
+      - seccomp=./chromium-seccomp.json
