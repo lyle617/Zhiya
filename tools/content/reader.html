@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知芽 · 低年级教材</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#182f2b;background:#f7f9f7;font:16px/1.65 system-ui,sans-serif}
+body{margin:0}
+header{border-bottom:1px solid #dce3df;background:white}
+.bar,main{width:min(1240px,94%);margin:auto}
+.bar,nav,.tools,.tabs{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bar{padding:16px 0;justify-content:space-between}
+.brand{font-weight:750;color:#12654d;font-size:22px}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) 320px;gap:24px;padding:24px 0}
+select,button,input{font:inherit;color:inherit;border:1px solid #cfdad4;border-radius:6px;background:white;min-height:44px;padding:6px 12px;max-width:100%}
+select,button,summary{cursor:pointer}
+button:hover,summary:hover{color:#0c5740;background:#e9f4ee}
+button[aria-pressed=true],button.primary{background:#14684f;color:white;border-color:#14684f}
+button:disabled{color:#85968f;background:#edf0ef;cursor:default}
+h1,h2,p{margin:0}
+h1{font-size:23px}
+h2{font-size:17px}
+small,.sub{font-size:14px;color:#526862}
+aside,article,section{min-width:0}
+aside input{width:100%;margin-bottom:12px}
+#contents{overflow:auto;max-height:calc(100vh - 180px)}
+#contents button{display:block;width:100%;text-align:left;background:none;border:0;margin-bottom:2px}
+#contents button[aria-current=true]{background:#e0eee7;color:#0d563f;font-weight:650}
+#contents h2{margin:15px 10px 4px;color:#596961;font-size:14px}
+#mobile{display:none}
+.tools{justify-content:space-between;margin:12px 0}
+#photo{width:100%;display:block;box-shadow:0 2px 12px #173b2918;min-height:150px}
+#zoom{display:block;cursor:zoom-in}
+#topics{padding-top:18px}
+details{border-bottom:1px solid #dce3df;padding:10px 0}
+summary{font-weight:600;line-height:2.2}
+section{border-left:1px solid #dce3df;padding-left:22px}
+.group{padding:14px 0;border-bottom:1px solid #dce3df}
+.group h2{color:#12654d;margin-bottom:6px}
+.tokens{font-size:21px;line-height:2;word-break:break-word}
+.group p+p{margin-top:8px}
+#extras{margin-top:18px}
+#extras button{margin:4px 6px 0 0}
+#result{color:#12654d;font-weight:600;margin-top:12px}
+.note{font-size:14px;color:#72501b;background:#fff5dc;padding:10px;margin-top:10px}
+#practice input{width:98px;margin:8px 8px 0 0}
+#practice label{display:block;font-size:18px}
+#practice button{margin:14px 6px 0 0}
+#empty{padding:12px}
+@media(max-width:1040px){main{grid-template-columns:minmax(0,1fr) 300px}aside{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px}aside input,#mobile{display:block;width:calc(50% - 5px);margin:0}#contents{display:none}}
+@media(max-width:720px){main{display:block;width:92%;padding-top:14px}.bar{width:92%;gap:12px}.brand{font-size:19px}nav{gap:6px}nav button,nav select{padding:4px 10px;font-size:15px}section{padding:16px 0;border-left:0}aside{margin-bottom:15px}h1{font-size:20px}#photo{max-height:58vh;object-fit:contain;background:#eff2ef}#topics{padding-top:10px}.tools{margin:8px 0}}
+@media print{header,aside,.tools,#extras,#practice button,#practice span,#result,#topics{display:none}main{display:block}section{border:0;padding:12px}#photo{height:60vh;object-fit:contain;box-shadow:none}}
+</style>
+<header><div class="bar"><div class="brand">知芽 · 低年级教材</div>
+<nav aria-label="选择教材"><button data-sub="语文">语文</button><button data-sub="数学">数学</button>
+<select id="grade" aria-label="年级"><option value="1">一年级</option><option value="2" selected>二年级</option></select>
+<select id="term" aria-label="册次"><option value="上">上册</option><option value="下">下册</option></select></nav></div></header>
+<main>
+<aside><input id="search" type="search" placeholder="在本册查课文或字词" aria-label="本册搜索"><select id="mobile" aria-label="课次"></select>
+<div id="contents"></div></aside>
+<article>
+<div id="source" class="sub"></div><h1 id="title"></h1>
+<div class="tools"><button id="back" aria-label="上一页">←</button><span id="position"></span><button id="next" aria-label="下一页">→</button></div>
+<a id="zoom" target="_blank" rel="noopener" title="打开清晰原页"><img id="photo" alt=""></a>
+<div id="topics"></div>
+</article>
+<section><div id="panel"></div><div id="extras"></div></section>
+</main>
+<script src="resources.js"></script>
+<script>
+const el=id=>document.getElementById(id)
+const make=(tag,text,cls='')=>{
+  const node=document.createElement(tag)
+  node.textContent=text
+  node.className=cls
+  return node
+}
+const grade=el('grade'),term=el('term'),search=el('search'),mobile=el('mobile')
+const panel=el('panel'),extras=el('extras'),contents=el('contents')
+let subject='语文',book,entry,page=0
+function changeBook(){
+  book=library.find(b=>b.subject===subject&&b.grade===+grade.value&&b.term===term.value)
+  for(const button of document.querySelectorAll('[data-sub]'))button.setAttribute('aria-pressed',button.dataset.sub===subject)
+  search.placeholder=subject==='语文'?'查课文、字词':'查单元、知识点'
+  search.value=''
+  entry=book.entries[0]
+  filter()
+  choose(entry)
+  contents.scrollTop=0
+}
+function filter(){
+  const query=search.value.trim().toLowerCase()
+  const found=book.entries.filter(e=>[e.title,e.section,...(e.recognition||[]),...(e.writing||[]),...(e.words||[]),...(e.topics||[]).map(t=>t.title)].some(t=>t.toLowerCase().includes(query)))
+  contents.replaceChildren()
+  mobile.replaceChildren()
+  let group=''
+  for(const e of found){
+    if(e.section!==group){
+      group=e.section
+      contents.append(make('h2',group))
+    }
+    const button=make('button',e.title)
+    button.dataset.key=e.key
+    button.setAttribute('aria-current',entry===e)
+    button.onclick=()=>choose(e)
+    contents.append(button)
+    mobile.add(new Option(e.section+' · '+e.title,e.key))
+  }
+  if(!found.length){
+    contents.append(make('p','本册无匹配内容'))
+    mobile.add(new Option('本册无匹配内容',''))
+  }else if(!found.includes(entry)){choose(found[0])}
+  else mobile.value=entry.key
+}
+function choose(e,index=0){
+  if(!e)return
+  entry=e
+  page=index
+  mobile.value=e.key
+  for(const b of contents.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.key===e.key)
+  el('title').textContent=e.title
+  el('source').textContent='人教版 · '+grade.selectedOptions[0].text+term.selectedOptions[0].text+' · '+e.section
+  showPage()
+  panel.replaceChildren()
+  extras.replaceChildren()
+  el('topics').replaceChildren()
+  if(e.practice)practice(e)
+  else language(e)
+}
+function showPage(){
+  const n=entry.pages[page]
+  el('photo').alt=entry.title+'，教材第 '+(entry.printed+page)+' 页'
+  el('photo').src=book.id+'/'+n+'.webp'
+  el('zoom').href=el('photo').src
+  el('position').textContent='课本第 '+(entry.printed+page)+' 页 · '+(page+1)+' / '+entry.pages.length
+  const i=book.entries.indexOf(entry)
+  el('back').disabled=!i&&!page
+  el('next').disabled=i===book.entries.length-1&&page===entry.pages.length-1
+}
+function turn(delta){
+  const n=page+delta
+  if(n>=0&&n<entry.pages.length){page=n;showPage();return}
+  const other=book.entries[book.entries.indexOf(entry)+delta]
+  if(other){search.value='';filter();choose(other,delta>0?0:other.pages.length-1)}
+}
+function language(e){
+  panel.append(make('h2',e.section==='附录'?'本册附录':'本课字词'))
+  let count=0
+  for(const [key,label] of [['recognition','会认'],['writing','会写'],['words','词语']]){
+    const items=e[key]
+    if(!items.length)continue
+    count+=items.length
+    const div=make('div','','group')
+    div.append(make('h2',label+' · '+items.length),make('p',items.join('　'),'tokens'))
+    panel.append(div)
+  }
+  if(!count)panel.append(make('p',e.section==='附录'?'按页查看教材原表。':'本课未提取到单独的字词条目。','sub'))
+  if(e.status==='按目录定位')panel.append(make('p','课题页待复核，请对照原页。','note'))
+  for(const x of book.entries.filter(t=>t.section==='附录')){
+    const button=make('button',x.title)
+    button.onclick=()=>{search.value='';filter();choose(x)}
+    extras.append(button)
+  }
+}
+function practice(e){
+  panel.append(make('h2','三题短练'),make('p','单元配套自编题 · 填数字','sub'))
+  const form=make('form','')
+  form.id='practice'
+  const answers=e.practice.map((q,i)=>{
+    const row=make('div','','group')
+    const label=make('label',(i+1)+'．'+q.stem)
+    const input=document.createElement('input')
+    input.type='text'
+    input.inputMode='numeric'
+    input.required=true
+    input.pattern='[0-9０-９]+'
+    input.id='answer'+i
+    label.htmlFor=input.id
+    const feedback=make('span','')
+    row.append(label,input,feedback)
+    form.append(row)
+    return {input,feedback,q}
+  })
+  const check=make('button','核对答案','primary')
+  const retry=make('button','重做')
+  retry.type='reset'
+  const result=make('p','')
+  result.id='result'
+  result.setAttribute('role','status')
+  form.append(check,retry,result)
+  form.onsubmit=event=>{
+    event.preventDefault()
+    let right=0
+    for(const {input,feedback,q} of answers){
+      const match=Number(input.value.normalize('NFKC'))===Number(q.answer)
+      feedback.textContent=match?'正确':'再想一想'
+      if(match)right++
+    }
+    result.textContent='答对 '+right+' / 3'
+  }
+  form.oninput=form.onreset=()=>{
+    for(const row of answers)row.feedback.textContent=''
+    result.textContent=''
+  }
+  panel.append(form)
+  const tips=make('details','')
+  tips.append(make('summary','家长陪练提示'),make('p',e.prompt),make('p','参考答案　'+e.practice.map(q=>q.answer).join('、')))
+  extras.append(tips)
+  for(const t of e.topics){
+    const detail=make('details','')
+    detail.append(make('summary',t.title),make('p',t.goal))
+    el('topics').append(detail)
+  }
+}
+el('back').onclick=()=>turn(-1)
+el('next').onclick=()=>turn(1)
+mobile.onchange=()=>choose(book.entries.find(x=>x.key===mobile.value))
+search.oninput=filter
+for(const b of document.querySelectorAll('[data-sub]'))b.onclick=()=>{subject=b.dataset.sub;changeBook()}
+grade.onchange=term.onchange=changeBook
+changeBook()
+</script>
+</html>

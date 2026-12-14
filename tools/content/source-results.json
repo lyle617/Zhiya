@@ -1,0 +1,141 @@
+{
+  "math23": {
+    "url": "https://cdn.jsdelivr.net/gh/ShichaoSun/math_seq2tree@d2310d08818ef073d75a3e736f2c0ee0c0aac02a/data/Math_23K.json",
+    "bytes": 8742552,
+    "sha256": "c8cdfae644f58a4ddcf13a290a487349a0af7c6613ee1d4457a146c9f7d1ae83",
+    "checks": {
+      "checked": 1692,
+      "conflicts": 0,
+      "rows": 23162,
+      "unique": 23162,
+      "missing": 0,
+      "figureCues": 6,
+      "gradePresent": 0,
+      "identicalStems": 14
+    }
+  },
+  "topics": {
+    "url": "https://cdn.jsdelivr.net/gh/xiaoyang111222/cn-math-taxonomy@13f1686e2b300b2528450afef2a039fd0fec81b5/data/topics.json",
+    "bytes": 4384370,
+    "sha256": "f7247adbc7eba152b00c924231b84f2b702f82204de5fd971762e822b8ed7438",
+    "checks": {
+      "rows": 4412,
+      "primaryMath": 297,
+      "multiplication": "2～6的乘法口诀"
+    }
+  },
+  "questions": {
+    "url": "https://cdn.jsdelivr.net/gh/xiaoyang111222/cn-math-taxonomy@13f1686e2b300b2528450afef2a039fd0fec81b5/data/questions.json",
+    "bytes": 15146711,
+    "sha256": "e3ed5b914174a116e5e548306b38ac78ee0d77449e3fa496dc3957bba051c118",
+    "checks": {
+      "rows": 17816,
+      "primaryIdRows": 1188,
+      "unique": 1188,
+      "target": 4
+    }
+  },
+  "apeValidation": {
+    "url": "https://cdn.jsdelivr.net/gh/Chenny0808/ape210k@52c52ebb517fdcd3dc69e908cc45f8bb0a121094/data/valid.ape.json",
+    "bytes": 1955771,
+    "sha256": "4dd04177b44ba930d4a318934fe8c0de9fb2c510825a27dd2129280c1a2a5df1",
+    "checks": {
+      "checked": 431,
+      "conflicts": 0,
+      "rows": 5000,
+      "unique": 5000,
+      "missing": 0,
+      "figureCues": 1,
+      "gradePresent": 0,
+      "identicalStems": 0
+    }
+  },
+  "chinese": {
+    "url": "https://cdn.jsdelivr.net/gh/capric8416/zh-lang-textbook@b665e68ca3cd920cbcf4fec64967a30926d5314f/json_reviewed/zh-lang-grade2a-textbook-struct.json",
+    "bytes": 2973656,
+    "sha256": "f350f791b3571bef5aee55aba9f2c7291b33317bb333a49c557d63163f75b285",
+    "checks": {
+      "schema": 2,
+      "found": [
+        "小蝌蚪找妈妈",
+        "彩虹",
+        "去外婆家",
+        "雪孩子",
+        "清晰"
+      ],
+      "missing": [
+        "暮色",
+        "逐渐"
+      ]
+    }
+  },
+  "english": {
+    "url": "https://cdn.jsdelivr.net/gh/cyforkk/pep-english-words@5eb4e643c7bebe504317ecb133eaa182252d40bd/public/data/textbooks/pep-primary-g3-s1.json",
+    "bytes": 11709,
+    "sha256": "a235399f3a4633e0d9e7a52534a9b543072ad2519d37b3a084f2e4539f403903",
+    "checks": [
+      {
+        "unit": "u1",
+        "count": 16,
+        "colors": [
+          "red",
+          "green",
+          "blue"
+        ]
+      },
+      {
+        "unit": "u2",
+        "count": 16,
+        "colors": []
+      },
+      {
+        "unit": "u3",
+        "count": 16,
+        "colors": []
+      },
+      {
+        "unit": "u4",
+        "count": 16,
+        "colors": []
+      }
+    ]
+  },
+  "poems": {
+    "url": "https://cdn.jsdelivr.net/gh/xiaowen-pm/Ancient-Chinese-Poems-for-Primary-School@89f4d2066cc1431b0ee0d15351573537da5496d7/src/data/poems.json",
+    "bytes": 348189,
+    "sha256": "e77f6320d1e0fb734dd17a3801a83be5b702b7406cb668f1e112046d46918d1d",
+    "checks": {
+      "rows": 79,
+      "unique": 79,
+      "missing": 0,
+      "example": "一年级下 · 必背第 08 首"
+    }
+  },
+  "strokes": {
+    "url": "https://cdn.jsdelivr.net/gh/chanind/hanzi-writer-data@68d10a4b21150cae5e1ebbd223eed289cf32d90c/data/%E6%9A%AE.json",
+    "bytes": 3968,
+    "sha256": "cdcbed98bca59a168f2bd9ff5f40c4fd4c44e161e9dc28921fc535406d0f53cb",
+    "checks": {
+      "character": "暮",
+      "strokes": 14,
+      "tracks": 14
+    }
+  },
+  "cmath": {
+    "url": "https://cdn.jsdelivr.net/gh/XiaoMi/cmath@9fa13ef0b2d03f5a18c1ace7001248d3981d65ea/datasets/cmath_dev.jsonl",
+    "bytes": 117774,
+    "sha256": "b9c6333a31fd740e7f5b5a71022bd59e00748798a3377364346d280549b25e3b",
+    "checks": {
+      "rows": 600,
+      "grades": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "missing": 0
+    }
+  }
+}

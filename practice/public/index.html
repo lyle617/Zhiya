@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知芽 · 家庭短练</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="bar"><strong>知芽</strong><span>家庭短练</span>
+<select id="profile" aria-label="本机学习档案"><option value="1">学习档案一</option><option value="2">学习档案二</option><option value="3">学习档案三</option></select></div></header>
+<main>
+<aside>
+<form id="setup">
+<fieldset id="filters">
+<legend>安排练习</legend>
+<div class="pair">
+<label>学科<select id="subject"><option>数学</option><option>语文</option></select></label>
+<label>人教版<select id="book"><option value="1上">一年级上册</option><option value="1下">一年级下册</option><option selected value="2上">二年级上册</option><option value="2下">二年级下册</option></select></label>
+</div>
+<label>单元<select id="section"></select></label>
+<label>知识点或课文<select id="unit"></select></label>
+<small id="coverage"></small>
+<div class="pair">
+<label>练习场景<select id="scene"></select></label>
+<label>题量<select id="count"><option value="3">3 题</option><option value="4">4 题</option><option value="5">5 题</option><option value="6">6 题</option></select></label>
+</div>
+<div id="reference" hidden>
+<label>从错题中选择<select id="mistakes"></select></label>
+<label>原题<textarea id="original" maxlength="300" rows="2"></textarea></label>
+<label>已确认的错因<input id="cause" maxlength="300" placeholder="例如：个位满十，漏了进位"></label>
+</div>
+<div class="modes">
+<label><input type="radio" name="mode" value="bank" checked>原始题库</label>
+<label><input type="radio" name="mode" value="ai">AI 出题</label>
+</div>
+<small id="aiNotice" hidden></small>
+<div id="types"></div>
+<button class="go" type="submit" id="create">生成练习</button>
+</fieldset>
+</form>
+</aside>
+<article>
+<div id="notice" role="alert" hidden></div>
+<div id="intro">
+<h1 id="topic"></h1>
+<p id="objective"></p>
+<div class="guidance"><h2>陪练建议</h2><p id="method"></p><h2>常见误区</h2><p id="pitfall"></p></div>
+</div>
+<div id="sheet" hidden>
+<div class="actions"><button id="close">返回选题</button><button id="print">打印题目</button></div>
+<small id="subtitle"></small>
+<h1 id="heading"></h1>
+<form id="work"><div id="items"></div><button class="go" id="submit">提交答案</button></form>
+<p id="score" role="status"></p>
+</div>
+<div id="recent"><h2>最近练习</h2><div id="history"></div></div>
+</article>
+</main>
+</body></html>

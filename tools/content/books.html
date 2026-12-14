@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知芽 · 分科选书</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;color:#1d302c;background:#f9faf8;font:16px/1.6 system-ui,sans-serif}
+main,header {width:min(980px,92%);margin:auto}
+header {display:flex;justify-content:space-between;padding:20px 0;border-bottom:1px solid #d7ded9;align-items:center}
+strong {color:#11664c;font-size:21px}
+h1 {font-size:27px;margin:26px 0 16px}
+small,footer {color:#566960;font-size:14px}
+.filters {display:flex;flex-wrap:wrap;gap:12px}
+label {display:grid;gap:4px;flex:1;min-width:118px;color:#45544e;font-size:14px}
+select,button {font:inherit;min-height:46px;border:1px solid #afbdb7;border-radius:6px;background:white;color:#192b25;padding:7px 12px;cursor:pointer}
+select {font-size:16px}
+section {margin-top:22px;border-block:1px solid #d7ded9;padding:28px 0;display:grid;grid-template-columns:minmax(180px,33%) 1fr;gap:36px}
+img {display:block;width:100%;height:360px;object-fit:contain}
+h2 {font-size:22px;margin:0 0 6px}
+nav {display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+button[aria-pressed=true] {color:#13553f;background:#e5f4ed;border-color:#14684c}
+#apply {background:#11664c;color:white;font-weight:600;min-width:148px;border:0}
+#apply:disabled {background:#e1e8e4;color:#44584e;cursor:default}
+#status {color:#8b4c17}
+footer {padding:16px 0 36px}
+@media(max-width:620px){section{grid-template-columns:1fr;gap:18px;padding:18px 0}img{height:215px}h1{margin:15px 0}#apply{width:100%}}
+</style>
+<header><strong>知芽 · Zhiya</strong><small>本地教材核验</small></header>
+<main>
+<h1>分科选书</h1>
+<p><a href="../primary/index.html" style="color:#11664c">打开一年级、二年级语文和数学教材与练习</a></p>
+<div class="filters">
+<label>示例孩子<select id="child"><option>小禾</option><option>小满</option></select></label>
+<label>学科<select id="subject"><option>数学</option><option>语文</option><option>英语</option></select></label>
+<label>年级<select id="grade"></select></label>
+<label>册次<select id="term"><option value="上">上册</option><option value="下">下册</option></select></label>
+</div>
+<section>
+<img id="cover" alt="">
+<div>
+<h2 id="title"></h2>
+<small id="description"></small>
+<nav aria-label="教材版本"></nav>
+<p id="status"></p>
+<button id="apply">确认使用本册</button>
+<p id="saved" role="status"></p>
+</div>
+</section>
+<footer>本机选书样例 · 教材封面来自本地目录与公开教材候选。同步练习需另行核对版次和题目。</footer>
+</main>
+<script src="catalog.js"></script>
+<script>
+const get=id=>document.getElementById(id)
+const child=get('child'), subject=get('subject'), grade=get('grade'), term=get('term')
+for(let n=1;n<=6;n++) grade.add(new Option(n+' 年级',String(n)))
+const choices={数学:['人教版','北师大版','苏教版'],语文:['人教版'],英语:['闽教版','PEP版','新起点','精通版','大同版']}
+const series={'PEP版':'人教 PEP','新起点':'人教新起点','精通版':'人教精通'}
+const key=()=>['zhiya-m0',child.value,subject.value].join('.')
+const describe=b=>b.grade+'年级'+b.term+'册 · '+(series[b.edition]||b.edition)
+const current=()=>catalog.find(b=>b.bookId===localStorage.getItem(key()))
+let preview
+function display(edition){
+ const options=choices[subject.value]
+ const books=catalog.filter(b=>b.subject===subject.value&&b.grade===Number(grade.value)&&b.term===term.value)
+ const active=edition||options[0]
+ const nav=document.querySelector('nav')
+ nav.replaceChildren()
+ for(const option of options){
+   const button=document.createElement('button')
+   const startsLater=subject.value==='英语' && grade.value<3 && ['闽教版','PEP版','精通版','大同版'].includes(option)
+   button.textContent=(series[option]||option)+(startsLater?' · 三年级起':books.some(b=>b.edition===option)?'':' · 缺册')
+   button.setAttribute('aria-pressed',String(option===active))
+   button.onclick=()=>display(option)
+   nav.append(button)
+ }
+ preview=books.find(b=>b.edition===active)
+ const book=current()
+ get('saved').textContent=child.value+'的'+subject.value+' · '+(book?describe(book):'未确认')
+ get('title').textContent=subject.value+' · '+(series[active]||active)
+ const img=get('cover')
+ img.hidden=!preview
+ img.style.display=preview?'block':'none'
+ document.querySelector('section').style.gridTemplateColumns=preview?'':'1fr'
+ if(preview) {
+   img.src=preview.cover
+   img.alt=describe(preview)+' '+subject.value+'封面'
+   get('description').textContent=describe(preview)+' · '+preview.pageCount+' 页'
+ }else{
+   img.removeAttribute('src')
+   img.alt=''
+   get('description').textContent=grade.value+'年级'+term.value+'册'
+ }
+ let status='本地原件与页图已核验，修订版次待确认。'
+ if(active==='闽教版'&&grade.value<3)status='闽教版从三年级起。提前学习可选择三年级上册。'
+ else if(!preview)status='本册尚未收录，当前选择已保留。'
+ else if(active==='闽教版')status='闽教版 · 三年级起点。原件已校验，课次见教材审核表。'
+ else if(preview.candidate)status='补充教材已完成 142 页试渲染，PDF 标记警告待复核。'
+ else if(active==='PEP版'&&grade.value==='3'&&term.value==='上')status='颜色主题在第五单元。外部词表顺序不符，已排除自动匹配。'
+ get('status').textContent=status
+ get('apply').disabled=!preview||book===preview
+ get('apply').textContent=preview&&book===preview?'已选用':'确认使用本册'
+}
+function restore(){
+ const book=current()
+ grade.value=String(book?.grade||(child.selectedIndex===0?2:3))
+ term.value=book?.term||'上'
+ display(book?.edition)
+}
+child.onchange=subject.onchange=restore
+grade.onchange=term.onchange=()=>display()
+get('apply').onclick=()=>{
+ if(!preview)return
+ localStorage.setItem(key(),preview.bookId)
+ restore()
+}
+restore()
+</script>
+</html>

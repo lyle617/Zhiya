@@ -1,0 +1,60 @@
+*{box-sizing:border-box}
+:root{color:#183a32;background:#f7f9f6;font:16px/1.6 system-ui,sans-serif;accent-color:#14684f}
+body,h1,h2,p,fieldset,legend{margin:0;padding:0}
+header{background:white;border-bottom:1px solid #dce4df}
+.bar,main{width:min(1140px,93%);margin:auto}
+.bar,.actions,.modes,#types,.options{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar{height:74px}
+.bar strong{font-size:24px;color:#11664c}
+.bar span{color:#63766e}
+.bar select{width:auto;margin-left:auto}
+main{display:grid;grid-template-columns:339px minmax(0,1fr);gap:46px;padding:30px 0}
+aside{border-right:1px solid #dce4df;padding-right:26px}
+article,aside,fieldset,label,.pair>*{min-width:0}
+fieldset{border:0}
+legend,h2{font-weight:650;font-size:18px}
+legend{margin-bottom:16px}
+h1{font-size:26px;line-height:1.35;margin:12px 0}
+h2{margin:18px 0 4px}
+label{display:block;font-size:14px;color:#466058;margin-bottom:12px}
+button,select,textarea,input{font:inherit;color:inherit}
+button,select,textarea,input:not([type=checkbox],[type=radio]){border-radius:6px;padding:8px 12px;min-height:44px;background:white;border:1px solid #b9cfc5}
+button,select,summary,input[type=radio],input[type=checkbox]{cursor:pointer}
+label select,label textarea,label input:not([type=checkbox],[type=radio]){width:100%;display:block;margin-top:4px;font-size:16px;color:#193e34}
+.pair{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}
+button:hover,.options label:has(:checked){background:#e4f3ed;border-color:#11664c}
+button.go{color:white;background:#12674d;border-color:#12674d;font-weight:650;min-height:48px}
+button.go:hover{background:#07563d}
+button:disabled{opacity:.6;cursor:default}
+#setup button{width:100%}
+small{font-size:14px;color:#556b61}
+#coverage,#aiNotice:not([hidden]){display:block;margin:-3px 0 16px}
+.modes{gap:0;margin:8px 0 16px}
+.modes label{flex:1;text-align:center;border:1px solid #b9cfc5;padding:11px 4px;margin:0;background:white;cursor:pointer;font-size:16px}
+.modes label:first-child{border-radius:6px 0 0 6px}
+.modes label:last-child{border-radius:0 6px 6px 0}
+.modes label:has(:checked){background:#e4f3ed;border-color:#14684f;color:#09573e;font-weight:650}
+.modes input,.options input{margin-right:8px}
+#types{margin-bottom:12px;gap:0 10px}
+#types label{margin:0;min-height:40px;display:flex;align-items:center}
+.guidance{padding:2px 0 22px;border-bottom:1px solid #dce4df}
+#recent h2{margin-top:30px}
+#history button{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;background:transparent;border:0;border-radius:0;border-bottom:1px solid #dce4df;padding:15px 0}
+#history button:hover{color:#0c714e;background:#edf6f1}
+#history span{white-space:nowrap}
+#history p{color:#64716b;margin-top:12px}
+.actions{justify-content:space-between;margin-bottom:20px}
+.question{padding:24px 0;border-top:1px solid #dce4df}
+.question p{font-size:21px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.question input[type=text],.options{margin-top:14px}
+.question input[type=text]{min-width:120px;max-width:100%;font-size:21px}
+.options label{font-size:18px;min-width:92px;padding:12px;border:1px solid #b9cfc5;border-radius:6px;cursor:pointer;margin:0}
+.question .feedback{margin:12px 0;font-size:17px}
+#notice,.wrong{background:#fff0df;color:#813e10;border-radius:6px;padding:12px}
+.correct{color:#14684f}
+#notice{margin-bottom:16px}
+#score{font-size:20px;font-weight:650}
+[hidden]{display:none!important}
+@media(max-width:780px){main{display:flex;flex-direction:column;gap:18px;padding-top:18px}.bar,main{width:92%}aside{padding:0;border:0}.bar{height:62px}.bar strong{font-size:21px}body:has(#sheet:not([hidden])) aside{display:none}h1{font-size:22px}.bar select{font-size:14px}.bar span{font-size:14px}}
+@page{size:A4;margin:16mm}
+@media print{body{background:white;color:black}main{display:block;width:100%;padding:0}header,aside,.actions,#recent,#score,#notice,button,.question .feedback,.question small,.question input,#submit{display:none!important}.question{break-inside:avoid;min-height:34mm;border-top:1px solid #aaa;padding:8mm 0}.options label,.options label:has(:checked){border:0;background:white;padding:0}h1{font-size:20px}.question p{font-size:17px}}

@@ -1,0 +1,23 @@
+# Private learning material, local runtime and internal design records
+/data/
+/docs/
+/AGENTS.md
+/CLAUDE.md
+/.codex-attachments/
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db
+*.db-*
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+*.log
+/coverage/
+/dist/

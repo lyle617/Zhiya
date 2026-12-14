@@ -1,0 +1,3 @@
+# Optional offline textbook importer. Runtime needs Node.js only.
+PyMuPDF>=1.24.11,<3
+Pillow>=10.4,<14
