@@ -12,7 +12,13 @@ test('覆盖四册数学与语文，保留原题和出处',()=>{
   for(const unit of topics){
     assert(unit.items.length>=3,unit.title)
     assert(unit.method&&unit.pitfall&&unit.goal,unit.title)
-    assert(unit.extension||unit.page,unit.title)
+    if(bank.kind==='sample'){
+      assert.equal(unit.section,'示例练习')
+      assert.equal(unit.items.length,6)
+      assert(unit.items.every(q=>q.source.startsWith('知芽')))
+    }else{
+      assert(unit.extension||unit.page,unit.title)
+    }
     assert.equal(new Set(unit.items.map(q=>q.stem)).size,unit.items.length)
   }
   if(bank.kind==='sample')return
