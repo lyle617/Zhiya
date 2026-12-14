@@ -1,0 +1,23 @@
+{
+  "name": "@zhiya/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "tsx --test src/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@hono/zod-validator": "^0.7.0",
+    "hono": "^4.10.0",
+    "zod": "^4.0.0",
+    "drizzle-orm": "^0.45.0",
+    "@earendil-works/pi-ai": "1.5.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "tsx": "^4.20.0"
+  }
+}

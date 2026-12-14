@@ -1,0 +1,277 @@
+import { useState, useEffect } from "react";
+import {
+  BookOpen,
+  Headphones,
+  CheckCircle2,
+  Lightbulb,
+  Volume2,
+  ChevronRight,
+  ArrowLeft,
+  Play,
+  Star,
+  Calculator,
+  Target,
+  Puzzle,
+} from "lucide-react";
+import {
+  type Task,
+  type Profile,
+  type Action,
+  labels,
+  completed,
+  gradeName,
+} from "./api";
+
+function speak(text: string) {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const voice = new SpeechSynthesisUtterance(
+    text.replaceAll("×", "乘").replaceAll("÷", "除以").replaceAll("□", "多少"),
+  );
+  voice.lang = "zh-CN";
+  voice.rate = 0.85;
+  speechSynthesis.speak(voice);
+}
+export function Study({
+  task,
+  send,
+  exit,
+}: {
+  task: Task;
+  send: Action;
+  exit: () => void;
+}) {
+  const [index, setIndex] = useState(
+    Math.min(task.progress.length, task.items.length - 1),
+  );
+  const item = task.items[index];
+  const key = task.id + "-" + index;
+  const [value, setValue] = useState(() => localStorage.getItem(key) || "");
+  const [hint, setHint] = useState("");
+  const [reply, setReply] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  function fill(next: string) {
+    setValue(next);
+    localStorage.setItem(key, next);
+  }
+  async function submit() {
+    if (busy || !value.trim()) return;
+    setBusy(true);
+    try {
+      const answer = await send("answer", {
+        task: task.id,
+        index,
+        value,
+        help: Boolean(hint),
+      });
+      localStorage.removeItem(key);
+      setReply(answer);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function next() {
+    if (index === task.items.length - 1) {
+      exit();
+      return;
+    }
+    setIndex(index + 1);
+    setValue("");
+    setReply(null);
+    setHint("");
+  }
+  const done = reply?.reply || task.progress[index];
+  return (
+    <section className="study stack">
+      <div className="line">
+        <button className="soft" onClick={exit}>
+          <ArrowLeft />
+          回清单
+        </button>
+        <span>
+          {index + 1} / {task.items.length}
+        </span>
+      </div>
+      <progress value={index + Number(!!done)} max={task.items.length} />
+      <h2>{task.title}</h2>
+      <p className="stem">{item.stem}</p>
+      <div className="row">
+        <button className="soft" onClick={() => speak(item.voice || item.stem)}>
+          <Volume2 />
+          {item.voice ? "听一听" : "读题"}
+        </button>
+        {!done && !item.voice && (
+          <button
+            className="soft"
+            onClick={async () => {
+              try {
+                setHint((await send("hint", { task: task.id, index })).hint);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+          >
+            <Lightbulb />
+            给个提示
+          </button>
+        )}
+      </div>
+      {hint && <p className="tip">{hint}</p>}
+      {item.options ? (
+        <div className="options">
+          {item.options.map((o) => (
+            <button
+              key={o}
+              disabled={!!done}
+              aria-pressed={(done?.value || value) === o}
+              onClick={() => fill(o)}
+            >
+              {o}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <input
+          aria-label="我的答案"
+          placeholder="在这里填答案"
+          value={done?.value || value}
+          disabled={!!done}
+          onChange={(e) => fill(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) submit();
+          }}
+        />
+      )}
+      {error && <p role="alert">{error}</p>}
+      {done ? (
+        <>
+          <p className={done.correct ? "success" : "tip"}>
+            {done.correct ? "答对了！" : "再看看这一步。"}
+          </p>
+          <details>
+            <summary>对照答案</summary>
+            {reply?.answer || item.answer}　
+            {reply?.explanation || item.explanation}
+          </details>
+          <button className="primary" onClick={next}>
+            {index + 1 === task.items.length ? "完成练习" : "下一题"}
+            <ChevronRight />
+          </button>
+        </>
+      ) : (
+        <button
+          className="primary"
+          disabled={!value.trim() || busy}
+          onClick={submit}
+        >
+          我答好了
+          <ChevronRight />
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function ChildHome({
+  child,
+  tasks,
+  today,
+  open,
+  elapsed,
+  start,
+}: {
+  child: Profile;
+  tasks: Task[];
+  today: string;
+  open: (id: string) => void;
+  elapsed: number;
+  start: (s: string) => void;
+}) {
+  const visible = tasks.filter((t) => t.day === today || !completed(t));
+  const resume = visible.find((t) => t.progress.length && !completed(t));
+  const done = visible.filter(completed).length;
+  return (
+    <div className="child stack">
+      <div className="line">
+        <div>
+          <h1>你好，{child.name}！</h1>
+          <p className="muted">
+            {gradeName(child)} · 已用 {Math.floor(elapsed / 60)} /{" "}
+            {child.minutes} 分钟
+          </p>
+        </div>
+        <span className="pill amber">
+          <Star />
+          答对{" "}
+          {tasks.flatMap((t) => t.progress).filter((a) => a.correct).length} 题
+        </span>
+      </div>
+      <div className="sheet stack">
+        <div className="line">
+          <h2>今日伴学清单</h2>
+          <b>
+            {done} / {visible.length}
+          </b>
+        </div>
+        <progress value={done} max={visible.length || 1} />
+        {resume && (
+          <button className="primary" onClick={() => open(resume.id)}>
+            <Play />
+            接着上次 · {resume.title}
+          </button>
+        )}
+        {!visible.length && <p>今天还没有任务。先休息一下吧。</p>}
+        {visible.map((t) => (
+          <button
+            className="child-row"
+            key={t.id}
+            disabled={completed(t)}
+            onClick={() => open(t.id)}
+          >
+            {completed(t) ? (
+              <CheckCircle2 />
+            ) : t.kind === "dictation" ? (
+              <Headphones />
+            ) : (
+              <BookOpen />
+            )}
+            <span>
+              {t.title}
+              <small>
+                {labels[t.kind]} · {t.progress.length}/{t.items.length} 题
+              </small>
+            </span>
+            <b>{completed(t) ? "已完成" : "去完成"}</b>
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        {(
+          [
+            ["mistake", "错题再练", "把卡住的地方弄明白", Target, "red"],
+            ["dictation", "听写小助手", "听一听，写一写", Headphones, "purple"],
+            ["oral", "口算热身", "练习本册计算", Calculator, "blue"],
+            ["challenge", "字词闯关", "选出正确的字和读音", Puzzle, "sage"],
+          ] as const
+        ).map(([kind, title, caption, Icon, color]) => (
+          <button
+            key={kind}
+            className={"activity " + color}
+            onClick={() => start(kind)}
+          >
+            <Icon />
+            <span>
+              {title}
+              <small>{caption}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

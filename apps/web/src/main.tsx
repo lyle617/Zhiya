@@ -1,0 +1,480 @@
+import { createRoot } from "react-dom/client";
+import { useState, useEffect, type ReactNode } from "react";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import {
+  BookOpen,
+  House,
+  UserRound,
+  Smile,
+  Plus,
+  X,
+  Sprout,
+  LockKeyhole,
+  ChartNoAxesCombined,
+  ArrowLeft,
+  ChevronRight,
+  Check,
+  ShieldCheck,
+} from "lucide-react";
+import {
+  useView,
+  cache,
+  send,
+  fetchState,
+  labels,
+  gradeName,
+  type State,
+  type Task,
+} from "./api";
+import { Parent, Settings, LessonForm, arrange } from "./parent";
+import { PhotoTool, Receipt } from "./tools";
+import { ChildHome, Study } from "./child";
+import "./style.css";
+
+function Pin({
+  first = false,
+  confirm,
+}: {
+  first?: boolean;
+  confirm: (pin: string) => Promise<void>;
+}) {
+  const [pin, setPin] = useState("");
+  const [again, setAgain] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="sheet stack pin"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (first && pin !== again) {
+          setError("两次输入不同，请重新核对。");
+          return;
+        }
+        try {
+          await confirm(pin);
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      }}
+    >
+      <h2>
+        <LockKeyhole />
+        {first ? "设置家长密码" : "家长入口"}
+      </h2>
+      <p className="muted">
+        {first
+          ? "请记住六位密码，返回家长端时需要输入。"
+          : "输入六位家长密码。"}
+      </p>
+      <input
+        type="password"
+        aria-label="家长密码"
+        inputMode="numeric"
+        pattern="[0-9]{6}"
+        required
+        maxLength={6}
+        value={pin}
+        onChange={(e) => setPin(e.target.value)}
+      />
+      {first && (
+        <input
+          type="password"
+          aria-label="确认密码"
+          placeholder="再输入一次"
+          inputMode="numeric"
+          required
+          maxLength={6}
+          value={again}
+          onChange={(e) => setAgain(e.target.value)}
+        />
+      )}
+      {error && <p role="alert">{error}</p>}
+      <button className="primary">{first ? "确认并进入孩子端" : "解锁"}</button>
+    </form>
+  );
+}
+function App() {
+  const { data, isError } = useQuery({
+    queryKey: ["family"],
+    queryFn: fetchState,
+    refetchInterval: 8000,
+  });
+  const { navigate } = useView();
+  async function unlock(pin: string) {
+    await send("unlock", { pin });
+    navigate("home");
+    await cache.invalidateQueries({ queryKey: ["family"] });
+  }
+  if (!data)
+    return (
+      <p className="loading">
+        {isError ? "连接中断，请重新打开。" : "正在打开知芽…"}
+      </p>
+    );
+  if (data.locked) return <Pin confirm={unlock} />;
+  return <Workspace key={data.role} state={data} unlock={unlock} />;
+}
+function Workspace({
+  state,
+  unlock,
+}: {
+  state: State;
+  unlock: (p: string) => Promise<void>;
+}) {
+  const { page, profile, navigate, select } = useView();
+  const child =
+    state.children.find((p) => p.id === profile) || state.children[0];
+  const tasks = state.tasks.filter((t) => t.child === child.id);
+  const isChild = state.role === "child";
+  const [modal, open] = useState("");
+  const [message, setMessage] = useState("");
+  const [elapsed, setElapsed] = useState(
+    () => Number(sessionStorage.getItem("timer-" + child.id)) || 0,
+  );
+  const [rest, setRest] = useState(false);
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (!isChild || rest) return;
+    const t = setInterval(() => {
+      if (!document.hidden)
+        setElapsed((s) => {
+          const n = s + 1;
+          sessionStorage.setItem("timer-" + child.id, String(n));
+          if (n >= child.minutes * 60) setRest(true);
+          return n;
+        });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isChild, rest, child.id, child.minutes]);
+  useEffect(() => {
+    if (message) {
+      const t = setTimeout(() => setMessage(""), 3600);
+      return () => clearTimeout(t);
+    }
+  }, [message]);
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") open("");
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, []);
+  async function action(path: string, body: unknown) {
+    const r = await send(path, body);
+    if (path !== "hint" && path !== "photo")
+      await cache.invalidateQueries({ queryKey: ["family"] });
+    return r;
+  }
+  function finish(value: string) {
+    open("");
+    setMessage(value);
+  }
+  function fail(e: Error) {
+    setMessage(e.message);
+  }
+  async function switchRole(pin?: string) {
+    await action("switch", { child: child.id, pin });
+    navigate("home");
+  }
+  const [type, id] = modal.split(":");
+  const task = tasks.find((t) => t.id === id);
+  const selected = arrange(state, child).find((c) => c.id === id);
+  const wrongTask = tasks.find((t) =>
+    t.progress.some((p, i) => !p.correct && t.items[i].unit === id),
+  );
+  const missed = wrongTask?.items.find(
+    (q, i) => q.unit === id && wrongTask.progress[i]?.correct === false,
+  );
+  let dialog: ReactNode = null;
+  if (type === "unlock") dialog = <Pin confirm={unlock} />;
+  if (type === "switch") dialog = <Pin first confirm={switchRole} />;
+  if (["edit", "new"].includes(type))
+    dialog = (
+      <Settings
+        profile={type === "edit" ? child : undefined}
+        save={async (p) => {
+          try {
+            const r = await action("profile", p);
+            select(r.id);
+            finish("已保存档案");
+          } catch (e) {
+            fail(e as Error);
+          }
+        }}
+      />
+    );
+  if (["sync", "print", "retry"].includes(type))
+    dialog = (
+      <LessonForm
+        state={state}
+        child={child}
+        send={action}
+        finish={finish}
+        initial={selected}
+        original={missed?.stem}
+        kind={type === "retry" ? "mistake" : type}
+      />
+    );
+  if (["photo", "essay", "erase"].includes(type))
+    dialog = (
+      <PhotoTool
+        child={child}
+        kind={type}
+        send={action}
+        ai={state.ai}
+        finish={() => finish("核对稿已保存到学情")}
+      />
+    );
+  if (type === "receipt" && task)
+    dialog = (
+      <Receipt
+        task={task}
+        remove={() =>
+          action("cancel", { task: id })
+            .then(() => finish("已撤回"))
+            .catch(fail)
+        }
+      />
+    );
+  const studying =
+    page.startsWith("task:") && isChild
+      ? tasks.find((t) => t.id === page.slice(5))
+      : null;
+  const nav = [
+    ["home", "首页", House],
+    ["growth", "学情", ChartNoAxesCombined],
+    ["library", "知识库", BookOpen],
+    ["profile", "画像", UserRound],
+  ] as const;
+  return (
+    <>
+      <header>
+        <div className="shell line">
+          <button className="brand" onClick={() => navigate("home")}>
+            <Sprout />
+            知芽
+          </button>
+          {!isChild && (
+            <nav>
+              {nav.map(([id, name, Icon]) => (
+                <button
+                  key={id}
+                  aria-current={page === id}
+                  onClick={() => navigate(id)}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
+            </nav>
+          )}
+          {isChild ? (
+            <button className="soft" onClick={() => open("unlock")}>
+              <LockKeyhole />
+              家长入口
+            </button>
+          ) : (
+            <button
+              className="soft"
+              onClick={() =>
+                state.hasPin ? switchRole().catch(fail) : open("switch")
+              }
+            >
+              <Smile />
+              孩子端
+            </button>
+          )}
+        </div>
+      </header>
+      <div className="shell body">
+        {!isChild && (
+          <div className="row profiles">
+            {state.children.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => select(p.id)}
+                aria-pressed={child.id === p.id}
+              >
+                <span>{p.name.slice(0, 1)}</span>
+                {p.name} · {gradeName(p)}
+              </button>
+            ))}
+            <button
+              className="add"
+              aria-label="添加孩子"
+              onClick={() => open("new")}
+            >
+              <Plus />
+            </button>
+          </div>
+        )}
+        {isChild ? (
+          studying ? (
+            <Study
+              key={studying.id}
+              task={studying}
+              send={action}
+              exit={() => navigate("home")}
+            />
+          ) : (
+            <ChildHome
+              child={child}
+              tasks={tasks}
+              today={state.today}
+              elapsed={elapsed}
+              open={(id) => navigate("task:" + id)}
+              start={(kind) =>
+                action("self", { kind })
+                  .then((r) => navigate("task:" + r.id))
+                  .catch(fail)
+              }
+            />
+          )
+        ) : page === "home" ? (
+          <Parent
+            key={child.id}
+            child={child}
+            tasks={tasks}
+            state={state}
+            send={action}
+            open={open}
+            finish={finish}
+          />
+        ) : page === "profile" ? (
+          <div className="sheet">
+            <Settings
+              key={child.id}
+              profile={child}
+              save={async (p) => {
+                try {
+                  await action("profile", p);
+                  finish("已保存档案");
+                } catch (e) {
+                  fail(e as Error);
+                }
+              }}
+            />
+          </div>
+        ) : page === "library" ? (
+          <section className="stack">
+            <h1>本册知识库</h1>
+            <input
+              type="search"
+              placeholder="查课文、知识点或字词"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {arrange(state, child)
+              .filter((c) =>
+                [c.title, c.section, ...c.terms].some((x) =>
+                  x.includes(search.trim()),
+                ),
+              )
+              .map((c) => (
+                <button
+                  key={c.id}
+                  className="list-row"
+                  onClick={() => open("sync:" + c.id)}
+                >
+                  <span>
+                    {c.title}
+                    <small>
+                      {c.subject} · {c.section}{" "}
+                      {c.page ? " · 第 " + c.page + " 页" : ""}
+                    </small>
+                  </span>
+                  <b>{c.count} 题</b>
+                  <ChevronRight />
+                </button>
+              ))}
+          </section>
+        ) : (
+          <section className="stack">
+            <h1>{child.name}的学情</h1>
+            {!tasks.length && <p className="muted">暂无练习记录</p>}
+            {tasks.map((t) => (
+              <button
+                key={t.id}
+                className="list-row"
+                onClick={() => open("receipt:" + t.id)}
+              >
+                <span>
+                  {t.title}
+                  <small>
+                    {t.day} · {labels[t.kind]} · 完成 {t.progress.length}/
+                    {t.items.length}
+                  </small>
+                </span>
+                <b>答对 {t.progress.filter((p) => p.correct).length} 题</b>
+                <ChevronRight />
+              </button>
+            ))}
+            {state.reviews
+              .filter((r) => r.child === child.id)
+              .map((r) => (
+                <details key={r.id}>
+                  <summary>
+                    {r.kind === "photo" ? "作业核对" : "作文反馈"} ·{" "}
+                    {new Date(r.created).toLocaleDateString()}
+                  </summary>
+                  <p className="whitespace-pre-wrap">{r.body}</p>
+                </details>
+              ))}
+          </section>
+        )}
+      </div>
+      {dialog && (
+        <div
+          className="scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) open("");
+          }}
+        >
+          <div className="dialog" role="dialog" aria-modal="true">
+            <button
+              className="close screen"
+              aria-label="关闭"
+              onClick={() => open("")}
+            >
+              <X />
+            </button>
+            {dialog}
+          </div>
+        </div>
+      )}
+      {rest && (
+        <div className="scrim">
+          <div className="dialog stack">
+            <h2>
+              <ShieldCheck />
+              休息一下
+            </h2>
+            <p>进度已保留。看看远处，活动一下吧。</p>
+            <button
+              className="primary"
+              onClick={() => {
+                setElapsed(0);
+                setRest(false);
+              }}
+            >
+              休息好了
+            </button>
+          </div>
+        </div>
+      )}
+      {message && (
+        <div className="toast" role="status">
+          {message}
+        </div>
+      )}
+    </>
+  );
+}
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={cache}>
+    <App />
+  </QueryClientProvider>,
+);

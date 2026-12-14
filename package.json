@@ -2,10 +2,15 @@
   "name": "zhiya-web",
   "version": "3.0.0-alpha.1",
   "private": true,
+  "packageManager": "pnpm@8.13.1",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
+    "workbench:build": "pnpm --filter @zhiya/web build",
+    "workbench:test": "pnpm --filter @zhiya/api test",
+    "workbench:check": "pnpm -r --workspace-concurrency=1 check",
+    "workbench": "node tools/init.mjs && pnpm --filter @zhiya/api start",
     "init": "node tools/init.mjs",
     "prestart": "node tools/init.mjs",
     "start": "node practice/server.mjs",

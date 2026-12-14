@@ -1,0 +1,15 @@
+{
+  "name": "知芽 · 家庭伴学",
+  "short_name": "知芽",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#FAF8F4",
+  "theme_color": "#2F7D5B",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

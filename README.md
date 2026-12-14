@@ -1,5 +1,25 @@
 # 知芽 · Zhiya
 
+## v3 家庭工作台
+
+使用 Node.js 26.14 和 pnpm。先在根目录执行以下命令，再打开 http://127.0.0.1:3217 。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run init
+pnpm workbench:build
+pnpm workbench:test
+pnpm workbench
+```
+
+在家长页编辑孩子昵称、年级和册次，选择任务后下发。第一次进入孩子端请设置六位家长密码。使用独立浏览器打开另一个家长会话时，需要输入同一密码。家庭资料、任务与回执在数据目录的 `family.sqlite`，适用于本机单家庭。家长照片草稿保存核对后的文字。照片仅在主动请求 AI 识读时发送给已配置的服务。试卷手动擦除在浏览器本地完成。
+
+应用结构采用 pnpm workspace。Web 端为 React 19、Vite 8、Tailwind CSS 4、Zustand 和 TanStack Query。Hono 与 Zod 负责接口和输入校验，家庭记录由 Node SQLite 存储，Drizzle 用于档案查询。课程由版本化题包提供，离线构建使用独立内容库。应用清单和服务工作线程缓存静态资源。语音朗读依赖浏览器。
+
+服务采用自定义 OpenAI 兼容模型。设置服务根地址（含 API 版本前缀）、密钥和模型即可，配置字段见下文。照片使用多模态适配器，出题与复核分别请求 Chat Completions。
+
+## 独立短练
+
 一、二年级语文和数学家庭短练。本地 Node.js 服务支持题库选题、AI 出题、逐题解析和打印。使用 Node.js 22.19 或更高版本及 npm。运行服务使用 Node 内置 SQLite 和标准库。
 
 ## 首次启动
