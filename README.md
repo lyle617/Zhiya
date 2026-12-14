@@ -39,7 +39,7 @@ npm start
 
 ## 可选 AI 服务
 
-在服务端设置 `SUB2API_BASE_URL`（含 API 版本前缀）、`SUB2API_MODEL`、`SUB2API_API_KEY`。复核可另设 `SUB2API_REVIEW_VERIFIER_MODEL` 和 `SUB2API_REVIEW_VERIFIER_API_KEY`。也可用 `ZHIYA_AI_CONFIG` 指定环境文件；未指定且没有服务地址时，启动入口会检查 `~/.config/zhiya/practice.env`。密钥文件只允许当前用户读取。未配置时题库模式仍可用。
+在服务端设置 `OPENAI_BASE_URL`（含 API 版本前缀）、`OPENAI_MODEL`、`OPENAI_API_KEY`。复核可另设 `OPENAI_VERIFIER_MODEL` 和 `OPENAI_VERIFIER_API_KEY`。也可用 `ZHIYA_AI_CONFIG` 指定环境文件；未指定且没有服务地址时，启动入口会检查 `~/.config/zhiya/practice.env`。密钥文件只允许当前用户读取。未配置时题库模式仍可用。
 
 ## 可选离线构建
 

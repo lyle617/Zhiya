@@ -8,14 +8,14 @@ const tasks={
 }
 export function configuredService(){
   const env=process.env.ZHIYA_AI_CONFIG?parseEnv(readFileSync(process.env.ZHIYA_AI_CONFIG,'utf8')):process.env
-  const {SUB2API_BASE_URL:base,SUB2API_API_KEY:key,SUB2API_MODEL:model}=env
+  const {OPENAI_BASE_URL:base,OPENAI_API_KEY:key,OPENAI_MODEL:model}=env
   if(!base||!key||!model)return null
   const url=new URL(base.replace(/\/+$/,'')+'/chat/completions')
   if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw Error('请检查模型地址')
   return async function call(role,data){
     const verify=role==='verify'
-    const selected=verify?env.SUB2API_REVIEW_VERIFIER_MODEL||model:model
-    const secret=verify?env.SUB2API_REVIEW_VERIFIER_API_KEY||key:key
+    const selected=verify?env.OPENAI_VERIFIER_MODEL||model:model
+    const secret=verify?env.OPENAI_VERIFIER_API_KEY||key:key
     let response
     try{
       response=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),

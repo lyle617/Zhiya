@@ -4,7 +4,7 @@ const {parseEnv} = require('node:util')
 const {DatabaseSync} = require('node:sqlite')
 const {createHash} = require('node:crypto')
 const config = process.argv[2] ? parseEnv(fs.readFileSync(process.argv[2],'utf8')) : process.env
-const {SUB2API_BASE_URL:base,SUB2API_API_KEY:key,SUB2API_MODEL:model}=config
+const {OPENAI_BASE_URL:base,OPENAI_API_KEY:key,OPENAI_MODEL:model}=config
 if(!base||!key||!model) throw Error('Missing managed model configuration')
 const limit=Number(process.argv[3]||5)
 if(!Number.isInteger(limit)||limit<1||limit>100) throw Error('Questions per grade must be between 1 and 100')

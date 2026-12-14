@@ -135,7 +135,7 @@ export function serve({filename=dataRoot+'practice.sqlite',model=configuredServi
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const localConfig=join(homedir(),'.config','zhiya','practice.env')
-  if(!process.env.ZHIYA_AI_CONFIG&&!process.env.SUB2API_BASE_URL&&fs.existsSync(localConfig)){
+  if(!process.env.ZHIYA_AI_CONFIG&&!process.env.OPENAI_BASE_URL&&fs.existsSync(localConfig)){
     process.env.ZHIYA_AI_CONFIG=localConfig
   }
   const app=serve()
