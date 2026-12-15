@@ -199,9 +199,23 @@ export function Receipt({ task, remove }: { task: Task; remove: () => void }) {
           {item.options && <p>{item.options.join("　　 ")}</p>}
           {task.progress[i] && (
             <p className="muted screen">
-              作答 {task.progress[i].value} ·{" "}
-              {task.progress[i].correct ? "正确" : "待订正"}
+              首答 {task.progress[i].value} ·{" "}
+              {task.progress[i].correct
+                ? "正确"
+                : task.progress[i].correction
+                  ? "答错"
+                  : "待订正"}
               {task.progress[i].help ? " · 用过提示" : ""}
+              {task.progress[i].correction && (
+                <>
+                  <br />
+                  已订正 · {task.progress[i].correction.value} ·{" "}
+                  {new Date(task.progress[i].correction.at).toLocaleString(
+                    "zh-CN",
+                    { timeZone: "Asia/Shanghai" },
+                  )}
+                </>
+              )}
             </p>
           )}
           <details className="screen">

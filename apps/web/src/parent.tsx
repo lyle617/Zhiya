@@ -301,7 +301,8 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
     .flatMap((t) => t.progress.map((p, i) => ({ ...p, item: t.items[i] })))
     .filter((r) => Date.now() - r.at < 7 * 86400000);
   const wrong = records.find(
-    (r) => !r.correct && courses.some((u) => u.id === r.item.unit),
+    (r) =>
+      !r.correct && !r.correction && courses.some((u) => u.id === r.item.unit),
   );
   const missed = courses.find((u) => u.id === wrong?.item.unit);
   const choices = [
@@ -442,7 +443,10 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
               {[
                 [records.length, "已作答"],
                 [records.filter((a) => a.correct).length, "答对"],
-                [records.filter((a) => !a.correct).length, "待订正"],
+                [
+                  records.filter((a) => !a.correct && !a.correction).length,
+                  "待订正",
+                ],
               ].map(([n, label]) => (
                 <div key={label}>
                   <strong>{n}</strong>

@@ -20,6 +20,7 @@ import {
   labels,
   completed,
   gradeName,
+  needsCorrection,
 } from "./api";
 
 function speak(text: string) {
@@ -36,16 +37,21 @@ export function Study({
   task,
   send,
   exit,
+  correctionIndex,
 }: {
   task: Task;
   send: Action;
   exit: () => void;
+  correctionIndex?: number;
 }) {
   const [index, setIndex] = useState(
-    Math.min(task.progress.length, task.items.length - 1),
+    correctionIndex ?? Math.min(task.progress.length, task.items.length - 1),
   );
   const item = task.items[index];
-  const key = task.id + "-" + index;
+  const [retry, setRetry] = useState(correctionIndex !== undefined);
+  const first = task.progress[index];
+  const correcting = retry && !first?.correction;
+  const key = task.id + "-" + index + (correcting ? "-correction" : "");
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
   const [hint, setHint] = useState("");
   const [reply, setReply] = useState<any>(null);
@@ -60,14 +66,17 @@ export function Study({
     if (busy || !value.trim()) return;
     setBusy(true);
     try {
-      const answer = await send("answer", {
+      const answer = await send(correcting ? "correct" : "answer", {
         task: task.id,
         index,
         value,
-        help: Boolean(hint),
       });
+      if (correcting && !answer.correct) {
+        setError("再想一想，换个答案试试。");
+        return;
+      }
       localStorage.removeItem(key);
-      setReply(answer);
+      setReply(correcting ? null : answer);
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -76,36 +85,44 @@ export function Study({
     }
   }
   function next() {
-    if (index === task.items.length - 1) {
+    if (correctionIndex !== undefined || index === task.items.length - 1) {
       exit();
       return;
     }
     setIndex(index + 1);
     setValue("");
     setReply(null);
+    setRetry(false);
+    setError("");
     setHint("");
   }
-  const done = reply?.reply || task.progress[index];
+  const done = correcting ? undefined : first || reply?.reply;
+  const shownValue = done?.correction?.value || done?.value || value;
   return (
     <section className="study stack">
       <div className="line">
         <button className="soft" onClick={exit}>
           <ArrowLeft />
-          回清单
+          {correctionIndex !== undefined ? "回错题再练" : "回清单"}
         </button>
         <span>
           {index + 1} / {task.items.length}
         </span>
       </div>
-      <progress value={index + Number(!!done)} max={task.items.length} />
+      {correctionIndex === undefined && (
+        <progress value={index + Number(!!done)} max={task.items.length} />
+      )}
       <h2>{task.title}</h2>
       <p className="stem">{item.stem}</p>
+      {correcting && (
+        <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
+      )}
       <div className="row">
         <button className="soft" onClick={() => speak(item.voice || item.stem)}>
           <Volume2 />
           {item.voice ? "听一听" : "读题"}
         </button>
-        {!done && !item.voice && (
+        {!done && !correcting && !item.voice && (
           <button
             className="soft"
             onClick={async () => {
@@ -128,7 +145,7 @@ export function Study({
             <button
               key={o}
               disabled={!!done}
-              aria-pressed={(done?.value || value) === o}
+              aria-pressed={shownValue === o}
               onClick={() => fill(o)}
             >
               {o}
@@ -139,7 +156,8 @@ export function Study({
         <input
           aria-label="我的答案"
           placeholder="在这里填答案"
-          value={done?.value || value}
+          value={shownValue}
+          maxLength={80}
           disabled={!!done}
           onChange={(e) => fill(e.target.value)}
           onKeyDown={(e) => {
@@ -150,16 +168,36 @@ export function Study({
       {error && <p role="alert">{error}</p>}
       {done ? (
         <>
-          <p className={done.correct ? "success" : "tip"}>
-            {done.correct ? "答对了！" : "再看看这一步。"}
+          <p className={done.correct || done.correction ? "success" : "tip"}>
+            {done.correction
+              ? "订正好了！"
+              : done.correct
+                ? "答对了！"
+                : "再看看这一步。"}
           </p>
+          {needsCorrection(done) && (
+            <button
+              className="soft"
+              onClick={() => {
+                setValue(localStorage.getItem(key + "-correction") || "");
+                setRetry(true);
+              }}
+            >
+              <Target />
+              订正这道题
+            </button>
+          )}
           <details>
             <summary>对照答案</summary>
             {reply?.answer || item.answer}　
             {reply?.explanation || item.explanation}
           </details>
           <button className="primary" onClick={next}>
-            {index + 1 === task.items.length ? "完成练习" : "下一题"}
+            {correctionIndex !== undefined
+              ? "回到错题再练"
+              : index + 1 === task.items.length
+                ? "完成练习"
+                : "下一题"}
             <ChevronRight />
           </button>
         </>
@@ -169,7 +207,7 @@ export function Study({
           disabled={!value.trim() || busy}
           onClick={submit}
         >
-          我答好了
+          {correcting ? "提交订正" : "我答好了"}
           <ChevronRight />
         </button>
       )}
@@ -184,6 +222,8 @@ export function ChildHome({
   open,
   elapsed,
   start,
+  pending,
+  due,
 }: {
   child: Profile;
   tasks: Task[];
@@ -191,6 +231,8 @@ export function ChildHome({
   open: (id: string) => void;
   elapsed: number;
   start: (s: string) => void;
+  pending: number;
+  due: number;
 }) {
   const visible = tasks.filter((t) => t.day === today || !completed(t));
   const resume = visible.find((t) => t.progress.length && !completed(t));
@@ -250,10 +292,23 @@ export function ChildHome({
           </button>
         ))}
       </div>
+      {due > 0 && (
+        <button className="child-row" onClick={() => start("growth")}>
+          <Star />
+          <span>今天可以复习 {due} 项</span>去看看
+          <ChevronRight />
+        </button>
+      )}
       <div className="grid grid-cols-2 gap-4">
         {(
           [
-            ["mistake", "错题再练", "把卡住的地方弄明白", Target, "red"],
+            [
+              "mistake",
+              "错题再练",
+              pending ? pending + " 道题等你订正" : "看看订正过的题",
+              Target,
+              "red",
+            ],
             ["dictation", "听写小助手", "听一听，写一写", Headphones, "purple"],
             ["oral", "口算热身", "练习本册计算", Calculator, "blue"],
             ["challenge", "字词闯关", "选出正确的字和读音", Puzzle, "sage"],

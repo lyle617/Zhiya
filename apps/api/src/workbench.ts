@@ -20,6 +20,13 @@ import {
   InputError,
 } from "../../../practice/engine.mjs";
 import { reviewPhoto, type Provider } from "./provider.ts";
+import {
+  dayOf,
+  dictationItem,
+  evaluateGrowth,
+  summarize,
+  type Attempt,
+} from "./growth.ts";
 
 const children = sqliteTable("children", {
   id: text().primaryKey(),
@@ -76,10 +83,12 @@ const units = courses.map((u: any) => ({
   goal: u.goal,
   method: u.method,
 }));
-const dateKey = () =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(
-    new Date(),
-  );
+const dateKey = () => dayOf(Date.now());
+const answerInput = z.object({
+  task: z.string().uuid(),
+  index: z.number().int().nonnegative(),
+  value: z.string().trim().min(1).max(80),
+});
 type TaskRow = {
   id: string;
   child: string;
@@ -168,7 +177,7 @@ export function createApp(filename: string, provider: Provider | null) {
     const allowed =
       s.child === "locked"
         ? ["state", "unlock"]
-        : ["state", "answer", "unlock", "hint", "self"];
+        : ["state", "answer", "correct", "revisit", "unlock", "hint", "self"];
     if (s.child && !allowed.includes(c.req.path.slice(5)))
       return c.json({ error: "请先解锁家长端" }, 403);
     await next();
@@ -206,7 +215,8 @@ export function createApp(filename: string, provider: Provider | null) {
         .filter((p) => !role || p.id === role)
         .map((p) => (role ? { ...p, interests: "" } : p));
       const today = dateKey();
-      const list = tasks(role).map((t) => {
+      const snapshots = tasks(role);
+      const list = snapshots.map((t) => {
         const items = JSON.parse(t.items);
         const progress = JSON.parse(t.progress);
         return {
@@ -236,6 +246,7 @@ export function createApp(filename: string, provider: Provider | null) {
         ai: !!provider,
         children: filtered,
         tasks: list,
+        growth: summarize(snapshots, courses),
         reviews,
         today,
         courses: role ? [] : units,
@@ -333,16 +344,7 @@ export function createApp(filename: string, provider: Provider | null) {
             throw new InputError("本课可听写字词不足。");
           questions = u.terms
             .slice(0, item.count)
-            .map((word: string, i: number) => ({
-              stem: "第 " + (i + 1) + " 个字词",
-              voice: word,
-              answer: word,
-              unit: u.id,
-              key: u.id + "-" + word,
-              source: "本课字词",
-              type: "听写",
-              explanation: "请和教材对照。",
-            }));
+            .map((word: string, i: number) => dictationItem(u.id, word, i));
         } else {
           questions = await generate(
             { ...item, scene, sourceMode: item.mode },
@@ -424,7 +426,10 @@ export function createApp(filename: string, provider: Provider | null) {
           (u: any) => u.grade === profile.grade && u.term === profile.term,
         );
         const missed = history.find(
-          (h) => !h.correct && pool.some((u: any) => u.id === h.unit),
+          (h) =>
+            !h.correct &&
+            !h.correction &&
+            pool.some((u: any) => u.id === h.unit),
         );
         const choices = pool.filter((u: any) => {
           if (kind === "mistake") return u.id === missed?.unit;
@@ -449,15 +454,11 @@ export function createApp(filename: string, provider: Provider | null) {
           );
         const items =
           kind === "dictation"
-            ? unit.terms.slice(0, 3).map((voice: string, i: number) => ({
-                stem: "第 " + (i + 1) + " 个字词",
-                voice,
-                answer: voice,
-                source: "本课字词",
-                unit: unit.id,
-                key: unit.id + "-" + voice,
-                explanation: "对照教材再读一遍。",
-              }))
+            ? unit.terms
+                .slice(0, 3)
+                .map((voice: string, i: number) =>
+                  dictationItem(unit.id, voice, i),
+                )
             : kind === "mistake"
               ? await generate(
                   {
@@ -487,6 +488,86 @@ export function createApp(filename: string, provider: Provider | null) {
           kind,
           unit.title,
           JSON.stringify(items),
+          "[]",
+          Date.now(),
+        );
+        return c.json({ id });
+      },
+    )
+    .post("/api/correct", zValidator("json", answerInput), (c) => {
+      const { task, index, value } = c.req.valid("json");
+      const row = getTask(task);
+      if (!row || row.child !== c.get("child"))
+        return c.json({ error: "仅当前孩子可订正" }, 403);
+      const progress: Attempt[] = JSON.parse(row.progress);
+      const first = progress[index];
+      if (!first || first.correct)
+        return c.json({ error: "这道题无需订正" }, 409);
+      if (first.correction) {
+        if (first.correction.value !== value)
+          return c.json({ error: "已经订正，请刷新进度" }, 409);
+        return c.json({ correct: true });
+      }
+      const item = JSON.parse(row.items)[index];
+      if (item.options && !item.options.includes(value))
+        throw new InputError("请选择一个选项");
+      if (!grade(item, value)) return c.json({ correct: false });
+      first.correction = { value, at: Date.now() };
+      db.prepare("UPDATE tasks SET progress=? WHERE id=?").run(
+        JSON.stringify(progress),
+        task,
+      );
+      return c.json({ correct: true });
+    })
+    .post(
+      "/api/revisit",
+      zValidator(
+        "json",
+        z.object({
+          unit: z.string().min(1).max(100),
+          dictation: z.boolean().default(false),
+        }),
+      ),
+      (c) => {
+        const child = c.get("child");
+        if (!child) return c.json({ error: "请先进入孩子端" }, 403);
+        const { unit, dictation } = c.req.valid("json");
+        const profile = db
+          .prepare("SELECT grade,term FROM children WHERE id=?")
+          .get(child);
+        const list = tasks(child);
+        const target = evaluateGrowth(list, courses).find(
+          ({ goal }) => goal.unit === unit && goal.dictation === dictation,
+        );
+        if (
+          !target ||
+          target.goal.grade !== profile?.grade ||
+          target.goal.term !== profile?.term
+        )
+          throw new InputError("请选当前册次的课程。");
+        const { goal, next } = target;
+        if (!goal.dueNow) return c.json({ error: "还没到复习时间" }, 409);
+        if (goal.active) return c.json({ id: goal.active });
+        if (!next) throw new InputError("这一课暂时没有新题了。");
+        const today = dateKey();
+        const count = list.filter(
+          (t) =>
+            t.kind === "revisit" &&
+            (t.day === today ||
+              JSON.parse(t.progress).some(
+                (a: Attempt) => dayOf(a.at) === today,
+              )),
+        ).length;
+        if (count >= 5)
+          throw new InputError("今天已经安排了五道复习题，明天再来吧。");
+        const id = randomUUID();
+        db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+          id,
+          child,
+          today,
+          "revisit",
+          goal.title,
+          JSON.stringify([next]),
           "[]",
           Date.now(),
         );
@@ -529,54 +610,42 @@ export function createApp(filename: string, provider: Provider | null) {
         return c.json({ hint: String(u.method).slice(0, 60) });
       },
     )
-    .post(
-      "/api/answer",
-      zValidator(
-        "json",
-        z.object({
-          task: z.string().uuid(),
-          index: z.number().int().nonnegative(),
-          value: z.string().trim().min(1).max(80),
-          help: z.boolean().optional(),
-        }),
-      ),
-      (c) => {
-        const input = c.req.valid("json");
-        const row = getTask(input.task);
-        if (!row || row.child !== c.get("child"))
-          return c.json({ error: "仅当前孩子可作答" }, 403);
-        const item = JSON.parse(row.items)[input.index];
-        const progress = JSON.parse(row.progress);
-        if (
-          !item ||
-          input.index > progress.length ||
-          (progress[input.index] && progress[input.index].value !== input.value)
-        )
-          return c.json({ error: "进度已改变，请刷新" }, 409);
-        if (input.index === progress.length) {
-          if (item.options && !item.options.includes(input.value))
-            throw new InputError("请选择一个选项");
-          const helped = !!db
-            .prepare("SELECT 1 FROM hints WHERE task=? AND seq=?")
-            .get(row.id, input.index);
-          progress.push({
-            value: input.value,
-            correct: grade(item, input.value),
-            help: helped,
-            at: Date.now(),
-          });
-          db.prepare("UPDATE tasks SET progress=? WHERE id=?").run(
-            JSON.stringify(progress),
-            row.id,
-          );
-        }
-        return c.json({
-          reply: progress[input.index],
-          answer: item.answer,
-          explanation: item.explanation,
+    .post("/api/answer", zValidator("json", answerInput), (c) => {
+      const input = c.req.valid("json");
+      const row = getTask(input.task);
+      if (!row || row.child !== c.get("child"))
+        return c.json({ error: "仅当前孩子可作答" }, 403);
+      const item = JSON.parse(row.items)[input.index];
+      const progress = JSON.parse(row.progress);
+      if (
+        !item ||
+        input.index > progress.length ||
+        (progress[input.index] && progress[input.index].value !== input.value)
+      )
+        return c.json({ error: "进度已改变，请刷新" }, 409);
+      if (input.index === progress.length) {
+        if (item.options && !item.options.includes(input.value))
+          throw new InputError("请选择一个选项");
+        const helped = !!db
+          .prepare("SELECT 1 FROM hints WHERE task=? AND seq=?")
+          .get(row.id, input.index);
+        progress.push({
+          value: input.value,
+          correct: grade(item, input.value),
+          help: helped,
+          at: Date.now(),
         });
-      },
-    )
+        db.prepare("UPDATE tasks SET progress=? WHERE id=?").run(
+          JSON.stringify(progress),
+          row.id,
+        );
+      }
+      return c.json({
+        reply: progress[input.index],
+        answer: item.answer,
+        explanation: item.explanation,
+      });
+    })
     .post(
       "/api/photo",
       zValidator(

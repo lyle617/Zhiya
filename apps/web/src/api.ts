@@ -1,5 +1,7 @@
 import { hc } from "hono/client";
 import type { AppType } from "../../api/src/workbench";
+import type { Attempt, Goal } from "../../api/src/growth";
+export type { Goal };
 import { create } from "zustand";
 import { QueryClient } from "@tanstack/react-query";
 
@@ -44,13 +46,14 @@ export type Task = {
   child: string;
   created: number;
   items: Item[];
-  progress: { correct: boolean; value: string; at: number; help: boolean }[];
+  progress: Attempt[];
 };
 export type State = {
   locked: boolean;
   role: "child" | "parent";
   children: Profile[];
   tasks: Task[];
+  growth: Goal[];
   today: string;
   courses: Course[];
   hasPin: boolean;
@@ -112,7 +115,12 @@ export const labels: Record<string, string> = {
   oral: "口算热身",
   dictation: "生字听写",
   challenge: "互动闯关",
+  revisit: "隔天复习",
 };
+export const needsCorrection = (p?: Attempt) =>
+  p?.correct === false && !p.correction;
+export const localDay = (at: number) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(at);
 export const completed = (task: Task) =>
   task.progress.length === task.items.length;
 export const gradeName = (p: Profile) =>

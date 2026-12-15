@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./workbench.ts";
 
-test("家长派单、孩子断点与提交、权限和回执", async () => {
+function family() {
   const { app, close } = createApp(":memory:", null);
   let cookie = "";
   const post = async (path: string, data: unknown) => {
@@ -14,6 +14,11 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
     cookie = resp.headers.get("set-cookie")?.split(";")[0] || cookie;
     return resp;
   };
+  return { post, close };
+}
+
+test("家长派单、孩子断点与提交、权限和回执", async () => {
+  const { post, close } = family();
   try {
     const state = await (await post("state", {})).json();
     const id = state.children[0].id;
@@ -72,4 +77,86 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
   } finally {
     close();
   }
+});
+
+test("原题订正保留首答，跨日复习只发一道新题，孩子之间隔离", async (t) => {
+  const { post, close } = family();
+  t.after(close);
+  let now = Date.parse("2026-12-14T15:50:00Z");
+  t.mock.method(Date, "now", () => now);
+  const state = async () => (await post("state", {})).json();
+  const child = (await state()).children[0].id;
+  const sibling = (
+    await (
+      await post("profile", {
+        name: "小满",
+        grade: 2,
+        term: "上",
+        minutes: 10,
+        interests: "",
+      })
+    ).json()
+  ).id;
+  const unit = "cnm_p039";
+  const pin = "321987";
+  await post("plan", {
+    key: crypto.randomUUID(),
+    child,
+    items: [{ unit, count: 3, mode: "bank", kind: "sync" }],
+  });
+  const task = (await state()).tasks[0];
+  const fix = { task: task.id, index: 0, value: task.items[0].answer };
+  assert.equal((await post("correct", fix)).status, 403);
+  await post("switch", { child, pin });
+  const wrong = {
+    ...fix,
+    value: task.items[0].options?.find((s: string) => s !== fix.value) ?? "999",
+  };
+  await post("answer", wrong);
+  assert.equal((await post("correct", { ...fix, index: 1 })).status, 409);
+  assert.equal((await (await post("correct", wrong)).json()).correct, false);
+  assert.equal((await state()).growth[0].pending, 1);
+  await post("unlock", { pin });
+  await post("switch", { child: sibling });
+  assert.deepEqual((await state()).growth, []);
+  assert.equal((await post("correct", fix)).status, 403);
+  await post("unlock", { pin });
+  await post("switch", { child });
+  for (const index of [1, 2])
+    await post("answer", {
+      task: task.id,
+      index,
+      value: task.items[index].answer,
+    });
+  assert.equal((await post("correct", fix)).status, 200);
+  now += 1000;
+  assert.equal((await post("correct", fix)).status, 200);
+  assert.equal((await post("correct", wrong)).status, 409);
+  const result = await state();
+  assert.equal(result.growth[0].corrected, 1);
+  assert.equal(result.growth[0].pending, 0);
+  assert.equal(result.growth[0].days.length, 1);
+  assert.equal(result.tasks[0].progress[0].value, wrong.value);
+  assert.equal(result.tasks[0].progress[0].correction.at, now - 1000);
+  assert.equal((await post("revisit", { unit })).status, 409);
+  now += 600000;
+  const revisit = async () => (await post("revisit", { unit })).json();
+  const { id } = await revisit();
+  assert.ok(id);
+  assert.equal((await revisit()).id, id);
+  const fresh = (await state()).tasks[0];
+  assert.equal(fresh.id, id);
+  assert.equal(fresh.items.length, 1);
+  assert.equal(fresh.items[0].answer, undefined);
+  assert.ok(
+    !task.items.some((q: { stem: string }) => q.stem === fresh.items[0].stem),
+  );
+  await post("unlock", { pin });
+  const value = (await state()).tasks[0].items[0].answer;
+  await post("switch", { child });
+  await post("answer", { task: id, index: 0, value });
+  const goal = (await state()).growth[0];
+  assert.equal(goal.evidence[0].reviewed, true);
+  assert.equal(goal.mastered, true);
+  assert.equal(goal.due, "2026-12-17");
 });

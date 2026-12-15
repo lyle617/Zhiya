@@ -11,7 +11,6 @@ import {
   Sprout,
   LockKeyhole,
   ChartNoAxesCombined,
-  ArrowLeft,
   ChevronRight,
   Check,
   ShieldCheck,
@@ -23,12 +22,14 @@ import {
   fetchState,
   labels,
   gradeName,
+  needsCorrection,
   type State,
   type Task,
 } from "./api";
 import { Parent, Settings, LessonForm, arrange } from "./parent";
 import { PhotoTool, Receipt } from "./tools";
 import { ChildHome, Study } from "./child";
+import { Growth, Mistakes, isCurrent } from "./growth";
 import "./style.css";
 
 function Pin({
@@ -125,6 +126,12 @@ function Workspace({
   const child =
     state.children.find((p) => p.id === profile) || state.children[0];
   const tasks = state.tasks.filter((t) => t.child === child.id);
+  const goals = (state.growth ?? []).filter((g) => g.child === child.id);
+  function start(kind: string) {
+    action("self", { kind })
+      .then((r) => navigate("task:" + r.id))
+      .catch(fail);
+  }
   const isChild = state.role === "child";
   const [modal, open] = useState("");
   const [message, setMessage] = useState("");
@@ -180,10 +187,10 @@ function Workspace({
   const task = tasks.find((t) => t.id === id);
   const selected = arrange(state, child).find((c) => c.id === id);
   const wrongTask = tasks.find((t) =>
-    t.progress.some((p, i) => !p.correct && t.items[i].unit === id),
+    t.progress.some((p, i) => needsCorrection(p) && t.items[i].unit === id),
   );
   const missed = wrongTask?.items.find(
-    (q, i) => q.unit === id && wrongTask.progress[i]?.correct === false,
+    (q, i) => q.unit === id && needsCorrection(wrongTask.progress[i]),
   );
   let dialog: ReactNode = null;
   if (type === "unlock") dialog = <Pin confirm={unlock} />;
@@ -236,9 +243,10 @@ function Workspace({
         }
       />
     );
+  const [screen, taskId, seq] = page.split(":");
   const studying =
-    page.startsWith("task:") && isChild
-      ? tasks.find((t) => t.id === page.slice(5))
+    (screen === "task" || screen === "correct") && isChild
+      ? tasks.find((t) => t.id === taskId)
       : null;
   const nav = [
     ["home", "首页", House],
@@ -254,7 +262,31 @@ function Workspace({
             <Sprout />
             知芽
           </button>
-          {!isChild && (
+          {isChild ? (
+            <nav>
+              <button
+                aria-current={page === "home"}
+                onClick={() => navigate("home")}
+              >
+                <House />
+                今日清单
+              </button>
+              <button
+                aria-current={page === "mistake" || screen === "correct"}
+                onClick={() => navigate("mistake")}
+              >
+                <BookOpen />
+                错题再练
+              </button>
+              <button
+                aria-current={page === "growth"}
+                onClick={() => navigate("growth")}
+              >
+                <ChartNoAxesCombined />
+                我的成长
+              </button>
+            </nav>
+          ) : (
             <nav>
               {nav.map(([id, name, Icon]) => (
                 <button
@@ -311,11 +343,30 @@ function Workspace({
         {isChild ? (
           studying ? (
             <Study
-              key={studying.id}
+              key={page}
               task={studying}
               send={action}
-              exit={() => navigate("home")}
+              correctionIndex={screen === "correct" ? Number(seq) : undefined}
+              exit={() => navigate(screen === "correct" ? "mistake" : "home")}
             />
+          ) : page === "mistake" ? (
+            <Mistakes
+              goals={goals}
+              tasks={tasks}
+              practice={() => start("mistake")}
+            />
+          ) : page === "growth" ? (
+            <section className="child stack">
+              <Growth
+                goals={goals}
+                child={child}
+                revisit={(g) =>
+                  action("revisit", { unit: g.unit, dictation: g.dictation })
+                    .then((r) => navigate("task:" + r.id))
+                    .catch(fail)
+                }
+              />
+            </section>
           ) : (
             <ChildHome
               child={child}
@@ -323,10 +374,17 @@ function Workspace({
               today={state.today}
               elapsed={elapsed}
               open={(id) => navigate("task:" + id)}
+              pending={goals.reduce((n, g) => n + g.pending, 0)}
+              due={
+                goals.filter(
+                  (g) =>
+                    isCurrent(g, child) && g.dueNow && (g.hasNew || g.active),
+                ).length
+              }
               start={(kind) =>
-                action("self", { kind })
-                  .then((r) => navigate("task:" + r.id))
-                  .catch(fail)
+                ["mistake", "growth"].includes(kind)
+                  ? navigate(kind)
+                  : start(kind)
               }
             />
           )
@@ -391,6 +449,12 @@ function Workspace({
         ) : (
           <section className="stack">
             <h1>{child.name}的学情</h1>
+            <Growth
+              goals={goals}
+              child={child}
+              receipt={(id) => open("receipt:" + id)}
+            />
+            {tasks.length > 0 && <h2>练习回执</h2>}
             {!tasks.length && <p className="muted">暂无练习记录</p>}
             {tasks.map((t) => (
               <button
