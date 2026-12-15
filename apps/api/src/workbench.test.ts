@@ -38,7 +38,18 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
     assert.equal(current.tasks.length, 1);
     const task = current.tasks[0];
     assert.equal(task.items[0].answer, undefined);
+    const ref = { task: task.id, index: 0 };
+    assert.equal((await post("diagnose", ref)).status, 403);
+    assert.equal((await post("hint", { ...ref, level: 2 })).status, 409);
     assert.equal((await post("hint", { task: task.id, index: 0 })).status, 200);
+    const second = await (await post("hint", { ...ref, level: 2 })).json();
+    assert.equal(second.level, 2);
+    assert.equal(second.via, "local");
+    assert.deepEqual(await (await post("hint", ref)).json(), second);
+    assert.equal((await post("hint", { ...ref, level: 3 })).status, 409);
+    const saved = await (await post("state", {})).json();
+    assert.deepEqual(saved.tasks[0].items[0].guide, second);
+    assert.equal(saved.tasks[0].items[0].answer, undefined);
     assert.equal(
       (await post("answer", { task: task.id, index: 0, value: "0" })).status,
       200,

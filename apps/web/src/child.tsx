@@ -33,6 +33,64 @@ function speak(text: string) {
   voice.rate = 0.85;
   speechSynthesis.speak(voice);
 }
+function TenFrame({ ones: [left, right] }: { ones: [number, number] }) {
+  const [choice, select] = useState("");
+  const enough = left + right >= 10;
+  return (
+    <div className="stack">
+      <div className="row">
+        {["够", "不够", "摆一摆"].map((label) => (
+          <button
+            className="soft"
+            key={label}
+            aria-pressed={choice === label}
+            onClick={() => select(label)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {choice === "摆一摆" ? (
+        <div
+          className="row"
+          role="img"
+          aria-label={left + " 个绿点和 " + right + " 个蓝点，每框十格"}
+        >
+          {[0, 10].map((start) => (
+            <div
+              key={start}
+              className="grid grid-cols-5 gap-1 p-1 border rounded-lg"
+            >
+              {Array.from({ length: 10 }, (_, i) => (
+                <span
+                  key={i}
+                  className={
+                    "size-4 rounded-full " +
+                    (start + i < left
+                      ? "bg-emerald-700"
+                      : start + i < left + right
+                        ? "bg-blue-500"
+                        : "bg-white")
+                  }
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        choice && (
+          <p role="status">
+            {(choice === "够") === enough
+              ? enough
+                ? "对！十位上还要加几？"
+                : "对！再看看十位吧。"
+              : "用「摆一摆」看看，第一框能填满吗？"}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
 export function Study({
   task,
   send,
@@ -53,7 +111,8 @@ export function Study({
   const correcting = retry && !first?.correction;
   const key = task.id + "-" + index + (correcting ? "-correction" : "");
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
-  const [hint, setHint] = useState("");
+  const hint = item.guide;
+  const [asking, setAsking] = useState(false);
   const [reply, setReply] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -63,7 +122,7 @@ export function Study({
     localStorage.setItem(key, next);
   }
   async function submit() {
-    if (busy || !value.trim()) return;
+    if (busy || asking || !value.trim()) return;
     setBusy(true);
     try {
       const answer = await send(correcting ? "correct" : "answer", {
@@ -94,7 +153,6 @@ export function Study({
     setReply(null);
     setRetry(false);
     setError("");
-    setHint("");
   }
   const done = correcting ? undefined : first || reply?.reply;
   const shownValue = done?.correction?.value || done?.value || value;
@@ -122,23 +180,54 @@ export function Study({
           <Volume2 />
           {item.voice ? "听一听" : "读题"}
         </button>
-        {!done && !correcting && !item.voice && (
+        {!done &&
+          !item.voice &&
+          (!hint ||
+            hint.level === 1 ||
+            (hint.level === 2 && item.canExample)) && (
+            <button
+              className="soft"
+              disabled={busy || asking}
+              onClick={async () => {
+                setAsking(true);
+                try {
+                  await send("hint", {
+                    task: task.id,
+                    index,
+                    level: (hint?.level ?? 0) + 1,
+                  });
+                  setError("");
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setAsking(false);
+                }
+              }}
+            >
+              <Lightbulb />
+              {asking
+                ? "想一想…"
+                : !hint
+                  ? "给个提示"
+                  : hint.level === 1
+                    ? "再帮一步"
+                    : "换个例子"}
+            </button>
+          )}
+      </div>
+      {hint && !done && (
+        <div className="tip line" role="status">
+          <p>{hint.hint}</p>
           <button
             className="soft"
-            onClick={async () => {
-              try {
-                setHint((await send("hint", { task: task.id, index })).hint);
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
+            aria-label="读提示"
+            onClick={() => speak(hint.hint)}
           >
-            <Lightbulb />
-            给个提示
+            <Volume2 />
           </button>
-        )}
-      </div>
-      {hint && <p className="tip">{hint}</p>}
+        </div>
+      )}
+      {hint?.ones && !done && <TenFrame key={key} ones={hint.ones} />}
       {item.options ? (
         <div className="options">
           {item.options.map((o) => (
@@ -204,7 +293,7 @@ export function Study({
       ) : (
         <button
           className="primary"
-          disabled={!value.trim() || busy}
+          disabled={!value.trim() || busy || asking}
           onClick={submit}
         >
           {correcting ? "提交订正" : "我答好了"}

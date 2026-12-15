@@ -30,6 +30,7 @@ import { Parent, Settings, LessonForm, arrange } from "./parent";
 import { PhotoTool, Receipt } from "./tools";
 import { ChildHome, Study } from "./child";
 import { Growth, Mistakes, isCurrent } from "./growth";
+import { Weekly } from "./weekly";
 import "./style.css";
 
 function Pin({
@@ -168,7 +169,7 @@ function Workspace({
   }, []);
   async function action(path: string, body: unknown) {
     const r = await send(path, body);
-    if (path !== "hint" && path !== "photo")
+    if (path !== "diagnose" && path !== "photo")
       await cache.invalidateQueries({ queryKey: ["family"] });
     return r;
   }
@@ -183,9 +184,20 @@ function Workspace({
     await action("switch", { child: child.id, pin });
     navigate("home");
   }
-  const [type, id] = modal.split(":");
+  const [type, id, position] = modal.split(":");
   const task = tasks.find((t) => t.id === id);
-  const selected = arrange(state, child).find((c) => c.id === id);
+  const source =
+    type === "follow" && task
+      ? {
+          task: task.id,
+          index: Number(position),
+          item: task.items[Number(position)],
+          first: task.progress[Number(position)],
+        }
+      : undefined;
+  const selected = arrange(state, child).find(
+    (c) => c.id === (source?.item.unit ?? id),
+  );
   const wrongTask = tasks.find((t) =>
     t.progress.some((p, i) => needsCorrection(p) && t.items[i].unit === id),
   );
@@ -210,7 +222,7 @@ function Workspace({
         }}
       />
     );
-  if (["sync", "print", "retry"].includes(type))
+  if (["sync", "print", "retry", "follow"].includes(type))
     dialog = (
       <LessonForm
         state={state}
@@ -218,8 +230,9 @@ function Workspace({
         send={action}
         finish={finish}
         initial={selected}
-        original={missed?.stem}
-        kind={type === "retry" ? "mistake" : type}
+        original={source?.item.stem ?? missed?.stem}
+        source={source}
+        kind={type === "retry" || source ? "mistake" : type}
       />
     );
   if (["photo", "essay", "erase"].includes(type))
@@ -236,6 +249,13 @@ function Workspace({
     dialog = (
       <Receipt
         task={task}
+        retry={(i) => {
+          if (!arrange(state, child).some((u) => u.id === task.items[i].unit)) {
+            setMessage("请先切换到这道题所在的册次。");
+            return;
+          }
+          open("follow:" + task.id + ":" + i);
+        }}
         remove={() =>
           action("cancel", { task: id })
             .then(() => finish("已撤回"))
@@ -449,6 +469,13 @@ function Workspace({
         ) : (
           <section className="stack">
             <h1>{child.name}的学情</h1>
+            <Weekly
+              key={child.id}
+              today={state.today}
+              tasks={tasks}
+              goals={goals}
+              receipt={(id) => open("receipt:" + id)}
+            />
             <Growth
               goals={goals}
               child={child}

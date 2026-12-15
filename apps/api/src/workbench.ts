@@ -12,7 +12,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { bank } from "../../../practice/bank.mjs";
+import { bank, fingerprint } from "../../../practice/bank.mjs";
+import { analyze, guide, exampleFor, type Guide } from "./coaching.ts";
 import {
   generate,
   grade,
@@ -68,6 +69,10 @@ const plan = z.object({
   key: z.string().uuid(),
   items: z.array(spec).min(1).max(4),
 });
+const questionRef = z.object({
+  task: z.string().uuid(),
+  index: z.number().int().nonnegative(),
+});
 const pin = z.string().regex(/^\d{6}$/);
 const courses = bank.units.filter((u: any) => !u.extension);
 const units = courses.map((u: any) => ({
@@ -115,6 +120,8 @@ export function createApp(filename: string, provider: Provider | null) {
       "CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,child TEXT REFERENCES children,day TEXT,kind TEXT,title TEXT,items TEXT,progress TEXT,created INTEGER)",
       "CREATE INDEX IF NOT EXISTS task_scope ON tasks(child,day)",
       "CREATE TABLE IF NOT EXISTS hints(task TEXT REFERENCES tasks ON DELETE CASCADE, seq INTEGER, PRIMARY KEY(task,seq))",
+      "CREATE TABLE IF NOT EXISTS coaching(task TEXT REFERENCES tasks ON DELETE CASCADE, seq INTEGER, level INTEGER, body TEXT, PRIMARY KEY(task,seq,level))",
+      "CREATE TABLE IF NOT EXISTS retries(task TEXT REFERENCES tasks ON DELETE CASCADE, seq INTEGER, digest TEXT, PRIMARY KEY(task,seq,digest))",
       "CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY,child TEXT REFERENCES children,kind TEXT,body TEXT,created INTEGER)",
     ].join(";"),
   );
@@ -206,6 +213,28 @@ export function createApp(filename: string, provider: Provider | null) {
     rows().filter((r) => !child || child === r.child);
   const getTask = (id: string) =>
     db.prepare("SELECT * FROM tasks WHERE id=?").get(id) as TaskRow | undefined;
+  const lastGuide = (task: string, index: number): Guide | undefined => {
+    const record = db
+      .prepare(
+        "SELECT body FROM coaching WHERE task=? AND seq=? ORDER BY level DESC LIMIT 1",
+      )
+      .get(task, index);
+    if (record) return JSON.parse(String(record.body));
+  };
+  function canShowExample(
+    task: string,
+    index: number,
+    item: Parameters<typeof exampleFor>[0],
+  ) {
+    return (
+      !!exampleFor(item) &&
+      Number(
+        db
+          .prepare("SELECT count(*) AS n FROM retries WHERE task=? AND seq=?")
+          .get(task, index)?.n,
+      ) >= 3
+    );
+  }
   const api = server
     .post("/api/state", async (c) => {
       const role = c.get("child");
@@ -216,6 +245,14 @@ export function createApp(filename: string, provider: Provider | null) {
         .map((p) => (role ? { ...p, interests: "" } : p));
       const today = dateKey();
       const snapshots = tasks(role);
+      const guides = new Map<string, Guide>();
+      for (const row of db
+        .prepare(
+          "SELECT c.* FROM coaching c JOIN tasks t ON t.id=c.task WHERE ? IS NULL OR t.child=? ORDER BY level",
+        )
+        .all(role, role)) {
+        guides.set(row.task + ":" + row.seq, JSON.parse(String(row.body)));
+      }
       const list = snapshots.map((t) => {
         const items = JSON.parse(t.items);
         const progress = JSON.parse(t.progress);
@@ -229,6 +266,11 @@ export function createApp(filename: string, provider: Provider | null) {
           progress,
           items: items.map((q: any, i: number) => ({
             ...publicItem(q),
+            guide: guides.get(t.id + ":" + i),
+            canExample:
+              progress[i]?.correct === false &&
+              !progress[i].correction &&
+              canShowExample(t.id, i, q),
             ...(q.voice ? { voice: q.voice } : {}),
             ...(progress[i] || !role
               ? { answer: q.answer, explanation: q.explanation }
@@ -511,7 +553,22 @@ export function createApp(filename: string, provider: Provider | null) {
       const item = JSON.parse(row.items)[index];
       if (item.options && !item.options.includes(value))
         throw new InputError("请选择一个选项");
-      if (!grade(item, value)) return c.json({ correct: false });
+      if (!grade(item, value)) {
+        if (exampleFor(item) && !canShowExample(task, index, item)) {
+          const insert = db.prepare(
+            "INSERT OR IGNORE INTO retries VALUES(?,?,?)",
+          );
+          for (const attempt of [first.value, value]) {
+            const number = attempt.normalize("NFKC").trim();
+            if (
+              /^\d{1,5}$/.test(number) &&
+              Number(number) !== Number(item.answer)
+            )
+              insert.run(task, index, fingerprint(String(Number(number))));
+          }
+        }
+        return c.json({ correct: false });
+      }
       first.correction = { value, at: Date.now() };
       db.prepare("UPDATE tasks SET progress=? WHERE id=?").run(
         JSON.stringify(progress),
@@ -585,29 +642,63 @@ export function createApp(filename: string, provider: Provider | null) {
         return c.json({ ok: true });
       },
     )
+    .post("/api/diagnose", zValidator("json", questionRef), async (c) => {
+      const { task, index } = c.req.valid("json");
+      const row = getTask(task);
+      const first = row && JSON.parse(row.progress)[index];
+      if (!row || !first || first.correct || !provider)
+        throw new InputError("请选择已答错的题目并配置 AI 服务。");
+      const item = JSON.parse(row.items)[index];
+      const unit = units.find((u: any) => u.id === item.unit);
+      if (!unit || item.voice) throw new InputError("请家长对照教材核对。");
+      const result = await analyze(item, unit, first.value, provider);
+      authorize(c.get("token"), null);
+      return c.json(result);
+    })
     .post(
       "/api/hint",
       zValidator(
         "json",
-        z.object({
-          task: z.string().uuid(),
-          index: z.number().int().nonnegative(),
+        questionRef.extend({
+          level: z.number().int().min(1).max(3).default(1),
         }),
       ),
-      (c) => {
-        const { task, index } = c.req.valid("json");
+      async (c) => {
+        const { task, index, level } = c.req.valid("json");
+        const child = c.get("child");
         const row = getTask(task);
-        if (
-          !row ||
-          row.child !== c.get("child") ||
-          JSON.parse(row.progress).length !== index
-        )
+        if (!row || row.child !== child)
           return c.json({ error: "请刷新进度" }, 403);
+        const progress: Attempt[] = JSON.parse(row.progress);
+        const first = progress[index];
         const item = JSON.parse(row.items)[index];
-        const u = units.find((x: any) => x.id === item?.unit);
-        if (!u) throw new InputError("请返回任务页。");
-        db.prepare("INSERT OR IGNORE INTO hints VALUES(?,?)").run(task, index);
-        return c.json({ hint: String(u.method).slice(0, 60) });
+        const unit = units.find((u: any) => u.id === item?.unit);
+        if (
+          !unit ||
+          item.voice ||
+          index > progress.length ||
+          first?.correct ||
+          first?.correction
+        )
+          return c.json({ error: "这道题现在不能使用提示" }, 409);
+        const last = lastGuide(task, index);
+        if (last && last.level >= level) return c.json(last);
+        if (
+          level !== (last?.level ?? 0) + 1 ||
+          (level === 3 && !canShowExample(task, index, item))
+        )
+          return c.json({ error: "先试试上一步吧。" }, 409);
+        const step = await guide(item, unit, level, provider);
+        authorize(c.get("token"), child);
+        if (getTask(task)?.progress !== row.progress)
+          return c.json({ error: "进度已更新，请刷新。" }, 409);
+        db.prepare("INSERT OR IGNORE INTO coaching VALUES(?,?,?,?)").run(
+          task,
+          index,
+          level,
+          JSON.stringify(step),
+        );
+        return c.json(lastGuide(task, index)!);
       },
     )
     .post("/api/answer", zValidator("json", answerInput), (c) => {
@@ -626,9 +717,11 @@ export function createApp(filename: string, provider: Provider | null) {
       if (input.index === progress.length) {
         if (item.options && !item.options.includes(input.value))
           throw new InputError("请选择一个选项");
-        const helped = !!db
-          .prepare("SELECT 1 FROM hints WHERE task=? AND seq=?")
-          .get(row.id, input.index);
+        const helped =
+          !!lastGuide(row.id, input.index) ||
+          !!db
+            .prepare("SELECT 1 FROM hints WHERE task=? AND seq=?")
+            .get(row.id, input.index);
         progress.push({
           value: input.value,
           correct: grade(item, input.value),

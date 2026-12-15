@@ -187,7 +187,15 @@ export function PhotoTool({
   );
 }
 
-export function Receipt({ task, remove }: { task: Task; remove: () => void }) {
+export function Receipt({
+  task,
+  remove,
+  retry,
+}: {
+  task: Task;
+  remove: () => void;
+  retry: (index: number) => void;
+}) {
   return (
     <div className="stack">
       <h2>{task.title}</h2>
@@ -205,7 +213,7 @@ export function Receipt({ task, remove }: { task: Task; remove: () => void }) {
                 : task.progress[i].correction
                   ? "答错"
                   : "待订正"}
-              {task.progress[i].help ? " · 用过提示" : ""}
+              {task.progress[i].help ? " · 首答前用过提示" : ""}
               {task.progress[i].correction && (
                 <>
                   <br />
@@ -217,6 +225,17 @@ export function Receipt({ task, remove }: { task: Task; remove: () => void }) {
                 </>
               )}
             </p>
+          )}
+          {item.guide && (
+            <p className="tip screen">
+              {task.progress[i] && !task.progress[i].help ? "订正提示" : "提示"}{" "}
+              · 第 {item.guide.level} 步 · {item.guide.hint}
+            </p>
+          )}
+          {task.progress[i]?.correct === false && !item.voice && (
+            <button className="soft screen" onClick={() => retry(i)}>
+              核对错因与追练
+            </button>
           )}
           <details className="screen">
             <summary>查看参考答案</summary>

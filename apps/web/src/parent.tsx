@@ -16,6 +16,7 @@ import {
   ChartNoAxesCombined,
   Plus,
   Eye,
+  Sparkles,
 } from "lucide-react";
 import {
   type Action,
@@ -137,6 +138,7 @@ export function LessonForm({
   kind,
   initial,
   original,
+  source,
 }: {
   child: Profile;
   state: State;
@@ -145,11 +147,14 @@ export function LessonForm({
   kind: string;
   initial?: Course;
   original?: string;
+  source?: { task: string; index: number; first: Task["progress"][number] };
 }) {
   const list = arrange(state, child);
   const [subject, setSubject] = useState(initial?.subject || "数学");
   const [id, setId] = useState(initial?.id || "");
-  const [mode, setMode] = useState("bank");
+  const [mode, setMode] = useState(source && state.ai ? "ai" : "bank");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [suggestion, suggest] = useState<{ cause: string; question: string }>();
   const [scene, setScene] = useState(kind);
   const [count, setCount] = useState(3);
   const [cause, setCause] = useState("");
@@ -194,12 +199,19 @@ export function LessonForm({
         }
       }}
     >
-      <h2>{scene === "print" ? "打巩固卷" : "安排练习"}</h2>
+      <h2>
+        {source
+          ? "核对错因与追练"
+          : scene === "print"
+            ? "打巩固卷"
+            : "安排练习"}
+      </h2>
       <div className="grid grid-cols-2 gap-3">
         <label>
           学科
           <select
             value={subject}
+            disabled={!!source}
             onChange={(e) => {
               setSubject(e.target.value);
               setId("");
@@ -222,7 +234,11 @@ export function LessonForm({
       </div>
       <label>
         课文或知识点
-        <select value={topic?.id} onChange={(e) => setId(e.target.value)}>
+        <select
+          disabled={!!source}
+          value={topic?.id}
+          onChange={(e) => setId(e.target.value)}
+        >
           {current.map((c) => (
             <option key={c.id} value={c.id}>
               {c.section} · {c.title}
@@ -232,7 +248,11 @@ export function LessonForm({
       </label>
       <label>
         练习场景
-        <select value={scene} onChange={(e) => setScene(e.target.value)}>
+        <select
+          disabled={!!source}
+          value={scene}
+          onChange={(e) => setScene(e.target.value)}
+        >
           {["sync", "mistake", "transfer", "weak", "unit", "print"].map((k) => (
             <option key={k} value={k}>
               {labels[k]}
@@ -247,10 +267,66 @@ export function LessonForm({
             <textarea
               maxLength={300}
               required={scene === "mistake"}
+              readOnly={!!source}
               value={ref}
               onChange={(e) => setRef(e.target.value)}
             />
           </label>
+          {source && (
+            <>
+              <p>
+                首答 {source.first.value}{" "}
+                {source.first.correction &&
+                  " · 订正 " + source.first.correction.value}
+              </p>
+              {state.ai && (
+                <button
+                  className="soft"
+                  type="button"
+                  disabled={pending || analyzing}
+                  onClick={async () => {
+                    setAnalyzing(true);
+                    setProblem("");
+                    try {
+                      suggest(
+                        await send("diagnose", {
+                          task: source.task,
+                          index: source.index,
+                        }),
+                      );
+                    } catch (e) {
+                      setProblem((e as Error).message);
+                    } finally {
+                      setAnalyzing(false);
+                    }
+                  }}
+                >
+                  <Sparkles />
+                  {analyzing ? "正在核对…" : "AI 分析可能错因"}
+                </button>
+              )}
+              {suggestion && (
+                <div className="tip stack">
+                  <p>待核对 · {suggestion.cause}</p>
+                  <p>问问孩子「{suggestion.question}」</p>
+                  {suggestion.cause !== "尚不确定" && (
+                    <button
+                      className="soft"
+                      type="button"
+                      disabled={pending || cause === suggestion.cause}
+                      onClick={() => {
+                        setCause(suggestion.cause);
+                        setKey(crypto.randomUUID());
+                      }}
+                    >
+                      <Check />
+                      确认并填入错因
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
           <label>
             已确认错因
             <input
@@ -279,7 +355,7 @@ export function LessonForm({
         ))}
       </div>
       {problem && <p role="alert">{problem}</p>}
-      <button className="primary" disabled={pending || !topic}>
+      <button className="primary" disabled={pending || analyzing || !topic}>
         <Send />
         {pending ? "正在出题和核对…" : "加入" + child.name + "的清单"}
       </button>

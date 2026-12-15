@@ -1,6 +1,7 @@
 import { hc } from "hono/client";
 import type { AppType } from "../../api/src/workbench";
 import type { Attempt, Goal } from "../../api/src/growth";
+import type { Guide } from "../../api/src/coaching";
 export type { Goal };
 import { create } from "zustand";
 import { QueryClient } from "@tanstack/react-query";
@@ -31,6 +32,8 @@ export type Profile = {
   minutes: 10 | 15 | 20;
 };
 export type Item = {
+  guide?: Guide;
+  canExample?: boolean;
   stem: string;
   unit: string;
   answer?: string;
