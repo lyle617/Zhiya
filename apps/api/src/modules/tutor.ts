@@ -147,8 +147,9 @@ export function tutor({
       }
       return c.json({
         reply: progress[input.index],
-        answer: item.answer,
-        explanation: item.explanation,
+        ...(progress[input.index].correct || progress[input.index].correction
+          ? { answer: item.answer, explanation: item.explanation }
+          : {}),
       });
     });
 }

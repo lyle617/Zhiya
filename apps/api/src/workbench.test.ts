@@ -261,7 +261,12 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
     ...fix,
     value: task.items[0].options?.find((s: string) => s !== fix.value) ?? "999",
   };
-  await post("answer", wrong);
+  const feedback = await (await post("answer", wrong)).json();
+  assert.equal(feedback.answer, undefined);
+  assert.equal(feedback.explanation, undefined);
+  const pending = await state();
+  assert.equal(pending.tasks[0].items[0].answer, undefined);
+  assert.equal(pending.tasks[0].items[0].explanation, undefined);
   assert.equal((await post("correct", { ...fix, index: 1 })).status, 409);
   assert.equal((await (await post("correct", wrong)).json()).correct, false);
   assert.equal((await state()).growth[0].pending, 1);
@@ -308,4 +313,59 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
   assert.equal(goal.evidence[0].reviewed, true);
   assert.equal(goal.mastered, true);
   assert.ok(goal.due > "2026-12-15");
+});
+
+test("互动派单和听写在孩子端隐藏答案，订正通过后解锁", async (t) => {
+  const { post, close } = family();
+  t.after(close);
+  const state = async () => (await post("state", {})).json();
+  const child = (await state()).childId;
+  const book = await (await post("courses?childId=" + child, undefined)).json();
+  const chinese = book.courses.find(
+    (c: { subject: string; terms: string[] }) =>
+      c.subject === "语文" && c.terms.length >= 3,
+  );
+  const plan = {
+    key: crypto.randomUUID(),
+    child,
+    items: [
+      { kind: "interactive_drill", mode: "bank", unit: "cnm_p039", count: 3 },
+      { kind: "dictation", mode: "bank", unit: chinese.id, count: 3 },
+    ],
+  };
+  assert.equal((await post("plan", plan)).status, 200);
+  const parent = await state();
+  const task = parent.tasks.find(
+    (t: { kind: string }) => t.kind === "interactive_drill",
+  );
+  const item = task.items[0];
+  await post("switch", { child, pin: "543210" });
+  const dictation = (await state()).tasks.find(
+    (t: { kind: string }) => t.kind === "dictation",
+  );
+  assert.equal(dictation.items[0].dictation, true);
+  assert.equal(dictation.items[0].voice, undefined);
+  assert.equal(dictation.items[0].answer, undefined);
+  const ref = { task: task.id, index: 0 };
+  const wrong = item.options.find((v: string) => v !== item.answer);
+  const reply = await (await post("answer", { ...ref, value: wrong })).json();
+  assert.equal(reply.reply.correct, false);
+  assert.equal(reply.answer, undefined);
+  assert.equal(reply.explanation, undefined);
+  for (const snapshot of [
+    await state(),
+    await (await post("history?childId=" + child, undefined)).json(),
+  ]) {
+    const q = snapshot.tasks.find((t: { id: string }) => t.id === task.id)
+      .items[0];
+    assert.equal(q.answer, undefined);
+    assert.equal(q.explanation, undefined);
+  }
+  assert.equal(
+    (await post("correct", { ...ref, value: item.answer })).status,
+    200,
+  );
+  const q = (await state()).tasks.find((t: { id: string }) => t.id === task.id)
+    .items[0];
+  assert.equal(q.answer, item.answer);
 });

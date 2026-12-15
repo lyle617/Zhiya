@@ -1,3 +1,4 @@
+import { Track, DrillLinks, Scratch } from "./drills";
 import { useState, useEffect, useRef } from "react";
 import {
   BookOpen,
@@ -152,11 +153,15 @@ export function Study({
   send,
   exit,
   correctionIndex,
+  continuous,
+  onCorrected,
 }: {
   task: Task;
   send: Action;
   exit: () => void;
   correctionIndex?: number;
+  continuous: boolean;
+  onCorrected: () => void;
 }) {
   const [index, setIndex] = useState(
     correctionIndex ?? Math.min(task.progress.length, task.items.length - 1),
@@ -169,11 +174,18 @@ export function Study({
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
   const hint = item.guide;
   const [asking, setAsking] = useState(false);
-  const [reply, setReply] = useState<any>(null);
+  const [reply, setReply] = useState<{
+    reply: Task["progress"][number];
+    answer?: string;
+    explanation?: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [repeat, repeats] = useState(2);
   const [gap, setGap] = useState(3);
+  const [auto, toggleAuto] = useState(
+    () => localStorage.getItem("zhiya-auto") === "yes",
+  );
   const playback = useRef<AbortController | null>(null);
   const [speaking, setSpeaking] = useState<"read" | "hint" | null>(null);
   const [loading, setLoading] = useState(false);
@@ -193,7 +205,7 @@ export function Study({
     setSpeaking(kind);
     setLoading(true);
     setError("");
-    let left = kind === "read" && item.voice ? repeat : 1;
+    let left = kind === "read" && item.dictation ? repeat : 1;
     let timer: number | undefined;
     let audio: HTMLAudioElement | undefined;
     let url: string | undefined;
@@ -220,7 +232,16 @@ export function Study({
     function local() {
       if (signal.aborted) return;
       if (!window.speechSynthesis) return failed();
-      const text = kind === "hint" ? hint!.hint : item.voice || item.stem;
+      if (item.dictation && !item.answer) {
+        failed();
+        return;
+      }
+      const text =
+        kind === "hint"
+          ? hint!.hint
+          : item.dictation
+            ? item.answer!
+            : item.stem;
       const voice = new SpeechSynthesisUtterance(
         text
           .replaceAll("×", "乘以")
@@ -268,22 +289,28 @@ export function Study({
     setValue(next);
     localStorage.setItem(key, next);
   }
-  async function submit() {
-    if (busy || asking || !value.trim()) return;
+  useEffect(() => {
+    if (auto && item.dictation && !first) {
+      const timer = setTimeout(() => void play("read"), 200);
+      return () => clearTimeout(timer);
+    }
+  }, [auto, index, first?.at]);
+  async function submit(selection = value) {
+    if (busy || asking || !selection.trim()) return;
     stop();
     setBusy(true);
     try {
       const answer = await send(correcting ? "correct" : "answer", {
         task: task.id,
         index,
-        value,
+        value: selection,
       });
       if ("correct" in answer && !answer.correct) {
         setError("再想一想，换个答案试试。");
         return;
       }
       localStorage.removeItem(key);
-      setReply(correcting ? null : answer);
+      setReply("reply" in answer ? answer : null);
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -303,9 +330,22 @@ export function Study({
     setError("");
   }
   const done = correcting ? undefined : first || reply?.reply;
+  const autoAdvance = !!(item.options && reply?.reply?.correct && !correcting);
+  useEffect(() => {
+    if (busy || (!autoAdvance && !(continuous && done?.correction))) return;
+    const timer = setTimeout(() => {
+      if (continuous) onCorrected();
+      else next();
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [busy, index, autoAdvance, continuous, done?.correction?.at]);
+  const math =
+    item.subject === "数学" ||
+    task.kind === "oral" ||
+    item.unit.startsWith("cnm");
   const shownValue = done?.correction?.value || done?.value || value;
   return (
-    <section className="study stack">
+    <section className={"study stack " + (math ? "math-study" : "")}>
       <div className="line">
         <button className="soft" onClick={exit}>
           <ArrowLeft />
@@ -315,191 +355,244 @@ export function Study({
           {index + 1} / {task.items.length}
         </span>
       </div>
-      {correctionIndex === undefined && (
-        <progress value={index + Number(!!done)} max={task.items.length} />
-      )}
-      <h2>{task.title}</h2>
-      <p className="stem">{item.stem}</p>
-      {correcting && (
-        <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
-      )}
-      <div className="row">
-        <button className="soft" onClick={() => play("read")}>
-          {speaking === "read" ? (
-            loading ? (
-              <LoaderCircle className="animate-spin" />
-            ) : (
-              <Square />
-            )
-          ) : (
-            <Volume2 />
-          )}
-          {speaking === "read" ? "停止朗读" : item.voice ? "听一听" : "读题"}
-        </button>
-        {!done &&
-          !item.voice &&
-          (!hint ||
-            hint.level === 1 ||
-            (hint.level === 2 && item.canExample)) && (
-            <button
-              className="soft"
-              disabled={busy || asking}
-              onClick={async () => {
-                setAsking(true);
-                try {
-                  await send("hint", {
-                    task: task.id,
-                    index,
-                    level: (hint?.level ?? 0) + 1,
-                  });
-                  setError("");
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setAsking(false);
-                }
-              }}
-            >
-              <Lightbulb />
-              {asking
-                ? "想一想…"
-                : !hint
-                  ? "给个提示"
-                  : hint.level === 1
-                    ? "再帮一步"
-                    : "换个例子"}
-            </button>
-          )}
-      </div>
-      {item.voice && !done && (
-        <div className="grid grid-cols-2 gap-3">
-          <label>
-            每词朗读
-            <select
-              value={repeat}
-              onChange={(e) => {
-                stop();
-                repeats(+e.target.value);
-              }}
-            >
-              {[1, 2, 3].map((n) => (
-                <option key={n} value={n}>
-                  {n} 遍
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            朗读间隔
-            <select
-              value={gap}
-              onChange={(e) => {
-                stop();
-                setGap(+e.target.value);
-              }}
-            >
-              {[2, 3, 5, 8].map((n) => (
-                <option key={n} value={n}>
-                  {n} 秒
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {hint && !done && (
-        <div className="tip line" role="status">
-          <p>{hint.hint}</p>
-          <button
-            className="soft"
-            aria-label={speaking === "hint" ? "停止读提示" : "读提示"}
-            onClick={() => play("hint")}
-          >
-            {speaking === "hint" ? (
-              loading ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                <Square />
-              )
-            ) : (
-              <Volume2 />
+      <Track value={index + Number(!!done)} total={task.items.length} />
+      <div className="study-panels">
+        <div className="prompt-area stack">
+          <h2>{task.title}</h2>
+          <div className={item.dictation ? "broadcast stack" : "stack"}>
+            <p className="stem">{item.stem}</p>
+            {correcting && (
+              <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
             )}
-          </button>
-        </div>
-      )}
-      {hint?.ones && !done && <TenFrame key={key} ones={hint.ones} />}
-      {item.options ? (
-        <div className="options">
-          {item.options.map((o) => (
-            <button
-              key={o}
-              disabled={!!done}
-              aria-pressed={shownValue === o}
-              onClick={() => fill(o)}
-            >
-              {o}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <input
-          aria-label="我的答案"
-          placeholder="在这里填答案"
-          value={shownValue}
-          maxLength={80}
-          disabled={!!done}
-          onChange={(e) => fill(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) submit();
-          }}
-        />
-      )}
-      {error && <p role="alert">{error}</p>}
-      {done ? (
-        <>
-          <p className={done.correct || done.correction ? "success" : "tip"}>
-            {done.correction
-              ? "订正好了！"
-              : done.correct
-                ? "答对了！"
-                : "再看看这一步。"}
-          </p>
-          {needsCorrection(done) && (
-            <button
-              className="soft"
-              onClick={() => {
-                setValue(localStorage.getItem(key + "-correction") || "");
-                setRetry(true);
-              }}
-            >
-              <Target />
-              订正这道题
-            </button>
+            <div className="row">
+              <button className="soft" onClick={() => play("read")}>
+                {speaking === "read" ? (
+                  loading ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Square />
+                  )
+                ) : (
+                  <Volume2 />
+                )}
+                {speaking === "read"
+                  ? "停止朗读"
+                  : item.dictation
+                    ? "听一听"
+                    : "读题"}
+              </button>
+              {!done &&
+                !item.dictation &&
+                (!hint ||
+                  hint.level === 1 ||
+                  (hint.level === 2 && item.canExample)) && (
+                  <button
+                    className="soft"
+                    disabled={busy || asking}
+                    onClick={async () => {
+                      setAsking(true);
+                      try {
+                        await send("hint", {
+                          task: task.id,
+                          index,
+                          level: (hint?.level ?? 0) + 1,
+                        });
+                        setError("");
+                      } catch (e) {
+                        setError((e as Error).message);
+                      } finally {
+                        setAsking(false);
+                      }
+                    }}
+                  >
+                    <Lightbulb />
+                    {asking
+                      ? "想一想…"
+                      : !hint
+                        ? "给个提示"
+                        : hint.level === 1
+                          ? "再帮一步"
+                          : "换个例子"}
+                  </button>
+                )}
+            </div>
+          </div>
+          {item.dictation && !done && (
+            <div className="dictation-controls row">
+              <label>
+                每词朗读
+                <select
+                  value={repeat}
+                  onChange={(e) => {
+                    stop();
+                    repeats(+e.target.value);
+                  }}
+                >
+                  {[1, 2, 3].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 遍
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                朗读间隔
+                <select
+                  value={gap}
+                  onChange={(e) => {
+                    stop();
+                    setGap(+e.target.value);
+                  }}
+                >
+                  {[2, 3, 5, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 秒
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="soft"
+                aria-pressed={auto}
+                onClick={() => {
+                  stop();
+                  toggleAuto(!auto);
+                  localStorage.setItem("zhiya-auto", auto ? "no" : "yes");
+                }}
+              >
+                自动朗读 · {auto ? "开" : "关"}
+              </button>
+            </div>
           )}
-          <details>
-            <summary>对照答案</summary>
-            {reply?.answer || item.answer}　
-            {reply?.explanation || item.explanation}
-          </details>
-          <button className="primary" onClick={next}>
-            {correctionIndex !== undefined
-              ? "回到错题再练"
-              : index + 1 === task.items.length
-                ? "完成练习"
-                : "下一题"}
-            <ChevronRight />
-          </button>
-        </>
-      ) : (
-        <button
-          className="primary"
-          disabled={!value.trim() || busy || asking}
-          onClick={submit}
-        >
-          {correcting ? "提交订正" : "我答好了"}
-          <ChevronRight />
-        </button>
-      )}
+          {hint && !done && (
+            <div className="tip line" role="status">
+              <p>{hint.hint}</p>
+              <button
+                className="soft"
+                aria-label={speaking === "hint" ? "停止读提示" : "读提示"}
+                onClick={() => play("hint")}
+              >
+                {speaking === "hint" ? (
+                  loading ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Square />
+                  )
+                ) : (
+                  <Volume2 />
+                )}
+              </button>
+            </div>
+          )}
+          {hint?.ones && !done && <TenFrame key={key} ones={hint.ones} />}
+        </div>
+        <div className="answer-area stack">
+          {item.options ? (
+            <div className="options">
+              {item.options
+                .filter((o) => !needsCorrection(done) || o === done?.value)
+                .map((o) => (
+                  <button
+                    key={o}
+                    className={
+                      done && shownValue === o
+                        ? needsCorrection(done)
+                          ? "wrong"
+                          : "right"
+                        : ""
+                    }
+                    disabled={!!done || busy || asking}
+                    aria-pressed={shownValue === o}
+                    onClick={() => {
+                      fill(o);
+                      if (!correcting) void submit(o);
+                    }}
+                  >
+                    {done && shownValue === o && !needsCorrection(done) && (
+                      <CheckCircle2 />
+                    )}
+                    {o}
+                  </button>
+                ))}
+            </div>
+          ) : (
+            <input
+              aria-label="我的答案"
+              placeholder="在这里填答案"
+              value={shownValue}
+              maxLength={80}
+              disabled={!!done}
+              onChange={(e) => fill(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) submit();
+              }}
+            />
+          )}
+          {error && <p role="alert">{error}</p>}
+          {done ? (
+            <>
+              <p
+                role="status"
+                className={done.correct || done.correction ? "success" : "tip"}
+              >
+                {done.correction
+                  ? "订正好了！"
+                  : done.correct
+                    ? "答对了！"
+                    : item.dictation
+                      ? "再听一遍，想想字的样子。"
+                      : math
+                        ? "再看看运算符号，从哪一步算起呢？"
+                        : "把词放回原句，再读一遍吧。"}
+              </p>
+              {needsCorrection(done) && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setValue(localStorage.getItem(key + "-correction") || "");
+                    setRetry(true);
+                  }}
+                >
+                  <Target />
+                  订正这道题
+                </button>
+              )}
+              {(done.correct || done.correction) && (
+                <details>
+                  <summary>对照答案</summary>
+                  {reply?.answer || item.answer}　
+                  {reply?.explanation || item.explanation}
+                </details>
+              )}
+              {!autoAdvance && !continuous && (
+                <button
+                  className={needsCorrection(done) ? "soft" : "primary"}
+                  onClick={next}
+                >
+                  {correctionIndex !== undefined
+                    ? "回到错题再练"
+                    : index + 1 === task.items.length
+                      ? "完成练习"
+                      : "下一题"}
+                  <ChevronRight />
+                </button>
+              )}
+            </>
+          ) : (
+            (!item.options || correcting) && (
+              <button
+                className="primary"
+                disabled={!value.trim() || busy || asking}
+                onClick={() => submit()}
+              >
+                {correcting ? "提交订正" : "我答好了"}
+                <ChevronRight />
+              </button>
+            )
+          )}
+          {math && <Scratch key={index} />}
+        </div>
+      </div>
     </section>
   );
 }
@@ -543,16 +636,19 @@ export function ChildHome({
           答对 {correctCount} 题
         </span>
       </div>
-      <div className="sheet stack">
+      <div className="sheet stack checklist">
         <div className="line">
-          <h2>今日伴学清单</h2>
+          <h2>
+            <BookOpen />
+            今日伴学清单
+          </h2>
           <b>
             {done} / {visible.length}
           </b>
         </div>
         <progress value={done} max={visible.length || 1} />
         {resume && (
-          <button className="primary" onClick={() => open(resume.id)}>
+          <button className="primary honey" onClick={() => open(resume.id)}>
             <Play />
             接着上次 · {resume.title}
           </button>
@@ -617,6 +713,7 @@ export function ChildHome({
           </button>
         ))}
       </div>
+      <DrillLinks />
     </div>
   );
 }

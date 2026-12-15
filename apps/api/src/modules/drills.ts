@@ -16,6 +16,7 @@ const generate = z.object({
   remainder: z.boolean().optional(),
   seed: z.number().int().nonnegative().optional(),
   mistakeId: z.string().uuid().optional(),
+  retryId: z.string().uuid().optional(),
 });
 const submit = z.object({
   childId: z.string().uuid().optional(),
@@ -60,7 +61,20 @@ export function drills({ db, transaction, scope }: Services) {
         throw new InputError("题型不可用");
       const now = Date.now();
       let payload: Payload;
-      if (input.mistakeId) {
+      let retryMistake: string | undefined;
+      if (input.retryId) {
+        const previous = db
+          .prepare(
+            "SELECT payload_json,result_json FROM drill_rounds WHERE id=? AND child_id=? AND plugin_type=?",
+          )
+          .get(input.retryId, child, input.type);
+        const last =
+          previous?.result_json && JSON.parse(String(previous.result_json));
+        if (!previous || !last?.mistakeId || last.correct || input.mistakeId)
+          throw new InputError("请选择本轮错题。");
+        payload = JSON.parse(String(previous.payload_json));
+        retryMistake = last.mistakeId;
+      } else if (input.mistakeId) {
         if (
           !dueCards(db, child, p.grade, now).some(
             (x) => x.id === input.mistakeId && x.type === input.type,
@@ -86,7 +100,7 @@ export function drills({ db, transaction, scope }: Services) {
         const expression =
           input.expression ??
           (p.grade === 1
-            ? "8+5"
+            ? (seed % 7) + 3 + "+" + (((seed + 3) % 9) + 1)
             : input.remainder
               ? "17÷5"
               : (seed % 42) + 10 + "+28");
@@ -102,14 +116,15 @@ export function drills({ db, transaction, scope }: Services) {
         }
       }
       const id = randomUUID();
+      const stored = { ...payload, retry: !!retryMistake };
       db.prepare(
         "INSERT INTO drill_rounds(id,child_id,plugin_type,payload_json,mistake_id,started_at) VALUES(?,?,?,?,?,?)",
       ).run(
         id,
         child,
         input.type,
-        JSON.stringify(payload),
-        input.mistakeId ?? null,
+        JSON.stringify(stored),
+        retryMistake ?? input.mistakeId ?? null,
         now,
       );
       return c.json({
@@ -127,7 +142,9 @@ export function drills({ db, transaction, scope }: Services) {
       const row = await scope(child).round(input.id);
       if (!row) return c.json({ error: "没有找到练习" }, 404);
       const plugin = registry.get(row.pluginType);
-      const payload: Payload = JSON.parse(row.payloadJson);
+      const payload: Payload & { retry?: boolean } = JSON.parse(
+        row.payloadJson,
+      );
       if (!plugin || !payload.options.includes(input.answer))
         throw new InputError("请选择有效选项");
       return transaction(() => {
@@ -150,6 +167,7 @@ export function drills({ db, transaction, scope }: Services) {
         const now = Date.now();
         if (
           mistakeId &&
+          !payload.retry &&
           !dueCards(db, child, profile(child).grade, now).some(
             (x) => x.id === mistakeId,
           )
@@ -180,12 +198,16 @@ export function drills({ db, transaction, scope }: Services) {
               mistakeId,
               {
                 correct: verdict.correct,
-                hintsUsed: 0,
+                hintsUsed: payload.retry ? 1 : 0,
                 durationMs: Math.max(0, now - row.startedAt),
                 isQuickOral: plugin.subject === "数学",
               },
               now,
-              row.mistakeId ? "drill_review" : "drill",
+              payload.retry
+                ? "drill_retry"
+                : row.mistakeId
+                  ? "drill_review"
+                  : "drill",
             )
           : undefined;
         const result = { ...verdict, mistakeId, state };

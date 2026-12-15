@@ -17,7 +17,9 @@ import {
   BookOpenCheck,
   ChartNoAxesCombined,
   Plus,
-  Eye,
+  Puzzle,
+  ShieldCheck,
+  UserRound,
   Sparkles,
 } from "lucide-react";
 import {
@@ -38,89 +40,179 @@ const tools = [
   { label: "作文精批", icon: FilePenLine, color: "purple", id: "essay" },
   { label: "打巩固卷", icon: Printer, color: "teal", id: "print" },
 ];
+const themes = [
+  "🧱 乐高积木",
+  "🦖 恐龙世界",
+  "🚀 太空探索",
+  "⚽ 足球比赛",
+  "🐱 小猫日记",
+];
 export function Settings({
+  tasks,
   profile,
   save,
 }: {
   profile?: Profile;
+  tasks?: Task[];
   save: (p: Body<"profile">) => void;
 }) {
   const [name, setName] = useState(profile?.name || "");
   const [grade, setGrade] = useState(profile?.grade || 2);
   const [term, setTerm] = useState<"上" | "下">(profile?.term || "上");
   const [minutes, setMinutes] = useState<10 | 15 | 20>(profile?.minutes || 15);
-  const [interests, setInterests] = useState(profile?.interests || "");
+  const original = profile?.interests.split("、") ?? [];
+  const [tags, setTags] = useState(original.filter((x) => themes.includes(x)));
+  const [custom, setCustom] = useState(
+    original.filter((x) => !themes.includes(x)).join("、"),
+  );
+  const interests = [...tags, custom.trim()].filter(Boolean).join("、");
+  const records =
+    tasks
+      ?.flatMap((t) => t.progress)
+      .filter((p) => p.at >= Date.now() - 7 * 86400000) ?? [];
+  const pending = records.filter((p) => !p.correct && !p.correction).length;
   return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save({ id: profile?.id, name, grade, term, minutes, interests });
-      }}
-    >
-      <h2>{profile ? "孩子画像" : "添加孩子"}</h2>
-      <label>
-        昵称
-        <input
-          maxLength={12}
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      <div className="grid grid-cols-2 gap-3">
+    <div className={tasks ? "columns profile-layout" : ""}>
+      <form
+        className={tasks ? "sheet stack" : "stack"}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save({ id: profile?.id, name, grade, term, minutes, interests });
+        }}
+      >
+        <h2>
+          <UserRound size={20} />
+          {profile ? "孩子画像" : "添加孩子"}
+        </h2>
         <label>
-          年级
-          <select value={grade} onChange={(e) => setGrade(+e.target.value)}>
-            {grades.map((n) => (
-              <option key={n} value={n}>
-                {gradeNames[n - 1]}年级 · {gradeTrack(n)}
-              </option>
-            ))}
-          </select>
+          昵称
+          <input
+            maxLength={12}
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
-        <label>
-          册次
-          <select
-            value={term}
-            onChange={(e) => setTerm(e.target.value as "上" | "下")}
-          >
-            <option value="上">上册</option>
-            <option value="下">下册</option>
-          </select>
-        </label>
-      </div>
-      <p className="muted">语文、数学 · 人教版</p>
-      <label>
-        兴趣和讲解偏好
-        <input
-          value={interests}
-          placeholder="例如：喜欢画图、搭积木"
-          maxLength={60}
-          onChange={(e) => setInterests(e.target.value)}
-        />
-      </label>
-      <fieldset>
-        <legend>每次屏幕时长</legend>
-        <div className="row">
-          {([10, 15, 20] as const).map((n) => (
-            <button
-              type="button"
-              className="soft"
-              aria-pressed={n === minutes}
-              key={n}
-              onClick={() => setMinutes(n)}
+        <div className="grid grid-cols-2 gap-3">
+          <label>
+            年级
+            <select value={grade} onChange={(e) => setGrade(+e.target.value)}>
+              {grades.map((n) => (
+                <option key={n} value={n}>
+                  {gradeNames[n - 1]}年级 · {gradeTrack(n)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            册次
+            <select
+              value={term}
+              onChange={(e) => setTerm(e.target.value as "上" | "下")}
             >
-              {n} 分钟
-            </button>
-          ))}
+              <option value="上">上册</option>
+              <option value="下">下册</option>
+            </select>
+          </label>
         </div>
-      </fieldset>
-      <button className="primary" disabled={!name.trim()}>
-        <Check />
-        保存档案
-      </button>
-    </form>
+        <p className="muted">语文、数学 · 人教版</p>
+        <fieldset>
+          <legend>兴趣主题</legend>
+          <div className="row interests">
+            {themes.map((tag) => (
+              <button
+                type="button"
+                key={tag}
+                className="soft"
+                aria-pressed={tags.includes(tag)}
+                onClick={() =>
+                  setTags(
+                    tags.includes(tag)
+                      ? tags.filter((t) => t !== tag)
+                      : [...tags, tag],
+                  )
+                }
+              >
+                {tag}
+                {tags.includes(tag) && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+          <label>
+            自定义兴趣与讲解偏好
+            <input
+              value={custom}
+              maxLength={60}
+              placeholder="例如，喜欢用画图来理解问题"
+              onChange={(e) => setCustom(e.target.value)}
+            />
+          </label>
+        </fieldset>
+        {interests.length > 60 && (
+          <p role="alert">兴趣和偏好合计最多 60 个字符，请精简后再保存。</p>
+        )}
+        <fieldset>
+          <legend>每次屏幕时长</legend>
+          <div className="row">
+            {([10, 15, 20] as const).map((n) => (
+              <button
+                type="button"
+                className="soft"
+                aria-pressed={n === minutes}
+                key={n}
+                onClick={() => setMinutes(n)}
+              >
+                {n} 分钟
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <button
+          className="primary"
+          disabled={!name.trim() || interests.length > 60}
+        >
+          <Check />
+          保存档案
+        </button>
+      </form>
+      {tasks && (
+        <aside className="profile-summary stack">
+          <h2>
+            <Sparkles />
+            伴学画像预览
+          </h2>
+          <h1>
+            {name || "孩子"} · {gradeNames[grade - 1]}年级{term}册
+          </h1>
+          <div className="row">
+            <span className="pill">{gradeTrack(grade)}</span>
+            <span className="pill">
+              <ShieldCheck size={16} />
+              护眼 {minutes} 分钟
+            </span>
+          </div>
+          <div>
+            <small>兴趣和讲解偏好</small>
+            <p>{interests || "待补充"}</p>
+          </div>
+          <div>
+            <small>近七天学情</small>
+            <p>
+              {records.length
+                ? "已作答 " +
+                  records.length +
+                  " 题，首答错误 " +
+                  records.filter((p) => !p.correct).length +
+                  " 题，待订正 " +
+                  pending +
+                  " 题"
+                : "还没有练习记录"}
+            </p>
+          </div>
+          <div id="profile-evidence"></div>
+        </aside>
+      )}
+    </div>
   );
 }
 
@@ -405,8 +497,15 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
         icon: BookOpenCheck,
         color: "sage",
       },
+      {
+        kind: "interactive_drill",
+        course: math,
+        min: 5,
+        icon: Puzzle,
+        color: "teal",
+      },
     ] as const
-  ).filter((item) => item.course);
+  ).filter((item) => item.course || item.kind === "interactive_drill");
   const [picked, setPicked] = useState<string[]>(
     choices.slice(0, 2).map((c) => c.kind),
   );
@@ -421,7 +520,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
     try {
       const items = selected.map((c) => ({
         kind: c.kind,
-        unit: c.course!.id,
+        unit: c.course?.id ?? "math.calc_choice",
         count: 3,
         mode: "bank" as const,
         original: c.kind === "mistake" ? wrong?.item.stem : undefined,
@@ -438,38 +537,49 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
   }
   return (
     <div className="stack home">
-      <div className="line">
-        <h1>{child.name}的今天</h1>
-        <button className="pill" onClick={() => open("edit")}>
-          <Eye />
-          护眼 {child.minutes} 分钟
-        </button>
-      </div>
-      <div className="toolset">
-        {tools.map((t) => (
-          <button key={t.id} onClick={() => open(t.id)}>
-            <span className={"tile " + t.color}>
-              <t.icon />
-            </span>
-            {t.label}
+      <section className="family-hero">
+        <div className="line">
+          <h1>家长工具箱</h1>
+          <button className="pill" onClick={() => open("edit")}>
+            <ShieldCheck size={17} />
+            护眼 {child.minutes} 分钟
           </button>
-        ))}
-      </div>
+        </div>
+        <div className="toolset">
+          {tools.map((t) => (
+            <button key={t.id} onClick={() => open(t.id)}>
+              <span className={"tile " + t.color}>
+                <t.icon />
+              </span>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </section>
       <div className="columns">
         <div className="stack">
-          <div className="sheet stack">
+          <div className="sheet stack checklist">
             <div className="line">
               <h2>
                 <ClipboardCheck />
                 今晚伴学清单
               </h2>
-              <span className={total > child.minutes ? "warn" : "muted"}>
+              <span
+                className={
+                  "pill " + (total > child.minutes ? "over-limit" : "amber")
+                }
+              >
                 预计 {total} 分钟
               </span>
             </div>
             <div>
               {choices.map((c) => (
-                <label className="pick" key={c.kind}>
+                <label
+                  className={
+                    "pick " + (picked.includes(c.kind) ? "picked" : "")
+                  }
+                  key={c.kind}
+                >
                   <input
                     type="checkbox"
                     checked={picked.includes(c.kind)}
@@ -488,14 +598,24 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
                   </span>
                   <span>
                     {labels[c.kind]}
-                    <small>{c.course!.title}</small>
+                    <small>
+                      {c.kind === "interactive_drill"
+                        ? "计算题选答案"
+                        : c.course?.title}
+                    </small>
                   </span>
                   <small>{c.min} 分</small>
                 </label>
               ))}
             </div>
             {total > child.minutes && (
-              <p className="tip">建议减少一项，或改为纸笔练习。</p>
+              <div className="limit-message" role="alert">
+                已超过护眼时长，建议减少一项或改为纸笔打印。
+                <button className="link" onClick={() => open("print")}>
+                  <Printer size={17} />
+                  打印巩固卷
+                </button>
+              </div>
             )}
             <button className="link" onClick={() => open("sync")}>
               <SlidersHorizontal />
@@ -504,7 +624,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
             {message && <p role="alert">{message}</p>}
             <button
               disabled={!selected.length || sending}
-              className="primary"
+              className="primary honey"
               onClick={dispatch}
             >
               <Send />
@@ -539,11 +659,11 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
                 </div>
               ))}
             </div>
-            <p className="muted">
+            <p className="brief">
               {wrong
                 ? "最近错题：" + wrong.item.stem
                 : records.length
-                  ? "最近七天完成的题目都答对了。"
+                  ? "最近七天的练习已完成，暂无待订正的题目。"
                   : "完成第一组练习后，这里会显示孩子的作答情况。"}
             </p>
             {wrong && missed && (

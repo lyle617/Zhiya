@@ -56,6 +56,19 @@ export function Mistakes({
       ) : (
         <p className="success">没有待订正的题啦！</p>
       )}
+      {!!pending.length && (
+        <button
+          className="primary"
+          onClick={() =>
+            navigate(
+              "correct:" + pending[0].task.id + ":" + pending[0].index + ":all",
+            )
+          }
+        >
+          <Target />
+          连续订正全部待订正错题
+        </button>
+      )}
       {pending.map(({ first, task, index }) => (
         <button
           className="child-row"

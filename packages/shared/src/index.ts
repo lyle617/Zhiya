@@ -91,6 +91,7 @@ export const spec = z.object({
     "oral",
     "dictation",
     "challenge",
+    "interactive_drill",
   ]),
   original: z.string().max(300).optional(),
   cause: z.string().max(300).optional(),

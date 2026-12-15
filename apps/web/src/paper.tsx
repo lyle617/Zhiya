@@ -81,7 +81,22 @@ export function Paper({
       .catch((e) => fail(e.message))
       .finally(() => wait(false));
   }, [page, child.id]);
-  const row = rows[index];
+  const [filter, setFilter] = useState("全部");
+  function mark(r: PaperLine) {
+    if (r.status === "ignore") return "ignored";
+    if (r.status === "pending" || result(r) === "待核对") return "waiting";
+    return result(r) === "正确" ? "good" : "bad";
+  }
+  const visible = rows
+    .map((r, i) => i)
+    .filter(
+      (i) =>
+        filter === "全部" ||
+        mark(rows[i]) === (filter === "仅错题" ? "bad" : "waiting"),
+    );
+  const current = visible.includes(index) ? index : visible[0];
+  const row = rows[current];
+  const stamps = { ignored: "–", good: "✓", bad: "✕", waiting: "?" };
   const accepted = rows.filter((r) => !r.archived && r.status === "accept");
   const pending = rows.filter((r) => r.status === "pending").length;
   const options = (
@@ -95,7 +110,7 @@ export function Paper({
     </>
   );
   function change(p: Partial<PaperLine>) {
-    setRows(rows.map((r, i) => (i === index ? { ...r, ...p } : r)));
+    setRows(rows.map((r, i) => (i === current ? { ...r, ...p } : r)));
   }
   async function pick(file?: File) {
     if (!file) return;
@@ -174,6 +189,7 @@ export function Paper({
     }
   }
   function add() {
+    setFilter("全部");
     select(rows.length);
     setRows([
       ...rows,
@@ -190,7 +206,7 @@ export function Paper({
     ]);
   }
   return (
-    <div className="stack">
+    <div className="stack grading">
       <h2>
         <Camera />
         整页批改 · {child.name}
@@ -200,7 +216,7 @@ export function Paper({
           <Upload />
           {image ? "更换照片" : "选择图片或拍照"}
           <input
-            hidden
+            className="sr-only"
             type="file"
             accept="image/*"
             disabled={busy}
@@ -214,23 +230,31 @@ export function Paper({
             <img alt="作业原图" src={image} />
             {rows.map(
               (r, i) =>
-                r.box && (
-                  <button
+                r.box &&
+                visible.includes(i) && (
+                  <div
                     key={i}
-                    aria-label={"定位第" + r.number + "题"}
-                    aria-pressed={index === i}
-                    onClick={() => select(i)}
+                    className={"mark " + mark(r)}
                     style={{
                       left: r.box[0] + "%",
                       top: r.box[1] + "%",
                       width: r.box[2] + "%",
                       height: r.box[3] + "%",
                     }}
-                  />
+                  >
+                    <button
+                      aria-label={"定位第" + r.number + "题"}
+                      aria-pressed={current === i}
+                      onClick={() => select(i)}
+                    ></button>
+                    <span>
+                      {stamps[mark(r)]} {r.number}
+                    </span>
+                  </div>
                 ),
             )}
           </div>
-          <div className="stack">
+          <div className="stack sheet">
             <label>
               整页课次
               <select
@@ -238,11 +262,6 @@ export function Paper({
                 disabled={busy}
                 onChange={(e) => {
                   choose(e.target.value);
-                  setRows(
-                    rows.map((r) =>
-                      r.archived ? r : { ...r, unit: e.target.value },
-                    ),
-                  );
                 }}
               >
                 {options}
@@ -258,26 +277,54 @@ export function Paper({
                     : "AI 服务尚未配置"}
               </button>
             )}
+            {rows.length > 0 && (
+              <>
+                <button
+                  className="soft"
+                  disabled={!unit || busy || rows.every((r) => r.archived)}
+                  onClick={() =>
+                    setRows(rows.map((r) => (r.archived ? r : { ...r, unit })))
+                  }
+                >
+                  应用到全部未归档题目
+                </button>
+                <div className="segments" aria-label="筛选题目">
+                  {["全部", "仅错题", "仅待核对"].map((f) => (
+                    <button
+                      key={f}
+                      aria-pressed={f === filter}
+                      onClick={() => setFilter(f)}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                {!row && <p role="status">没有符合条件的题目</p>}
+              </>
+            )}
             {row && (
               <>
                 <div className="row paper-tabs">
-                  {rows.map((r, i) => (
-                    <button
-                      key={i}
-                      className="soft"
-                      aria-pressed={index === i}
-                      onClick={() => select(i)}
-                    >
-                      {r.number}{" "}
-                      {r.archived
-                        ? "已归档"
-                        : r.status === "ignore"
-                          ? "忽略"
-                          : r.status === "pending"
-                            ? "待核对"
-                            : result(r)}
-                    </button>
-                  ))}
+                  {rows.map(
+                    (r, i) =>
+                      visible.includes(i) && (
+                        <button
+                          key={i}
+                          className={"soft " + mark(r)}
+                          aria-pressed={current === i}
+                          onClick={() => select(i)}
+                        >
+                          {r.number}{" "}
+                          {r.archived
+                            ? "已归档"
+                            : r.status === "ignore"
+                              ? "忽略"
+                              : r.status === "pending"
+                                ? "待核对"
+                                : result(r)}
+                        </button>
+                      ),
+                  )}
                 </div>
                 <p className="muted">
                   第 {row.number} 题 · {row.reason}

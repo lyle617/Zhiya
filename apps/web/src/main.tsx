@@ -4,6 +4,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
   House,
+  ArrowLeft,
   UserRound,
   Smile,
   Plus,
@@ -31,6 +32,7 @@ import {
 import { Parent, Settings, LessonForm, arrange } from "./parent";
 import { PhotoTool, Receipt } from "./tools";
 import { Paper } from "./paper";
+import { Drills } from "./drills";
 import { ChildHome, Study, Chinese } from "./child";
 import { Growth, Mistakes, isCurrent } from "./growth";
 import { Weekly } from "./weekly";
@@ -109,7 +111,9 @@ function App() {
     (v) =>
       v.page === "growth" ||
       v.page === "mistake" ||
-      v.page.startsWith("correct:"),
+      v.page.startsWith("correct:") ||
+      v.page.startsWith("receipt:") ||
+      v.page === "profile",
   );
   const { data, isError } = useQuery({
     queryKey: ["family", selected, full],
@@ -151,7 +155,21 @@ function Workspace({
       .catch(fail);
   }
   const isChild = state.role === "child";
-  const [modal, open] = useState("");
+  const [modal, setModal] = useState("");
+  const [screen, taskId, seq, chain] = page.split(":");
+  const spaces: Record<string, string> = {
+    photo: "整页批改",
+    erase: "试卷擦除",
+    essay: "作文精批",
+    receipt: "练习回执",
+  };
+  const back = page.endsWith(":growth") ? "growth" : "home";
+  function open(target: string) {
+    const [destination, ref] = target.split(":");
+    if (spaces[destination])
+      navigate(destination + ":" + (ref || "") + ":" + page);
+    else setModal(target);
+  }
   const [message, setMessage] = useState("");
   const [elapsed, setElapsed] = useState(
     () => Number(sessionStorage.getItem("timer-" + child.id)) || 0,
@@ -255,47 +273,56 @@ function Workspace({
         kind={type === "sync" || type === "print" ? type : "mistake"}
       />
     );
-  if (type === "photo")
-    dialog = (
+  let workspace: ReactNode = null;
+  const receipt = tasks.find((t) => t.id === taskId);
+  function leave(note: string) {
+    navigate(back);
+    finish(note);
+  }
+  if (screen === "photo")
+    workspace = (
       <Paper
-        key={id || child.id}
-        page={id}
+        key={page}
+        page={taskId || undefined}
         courses={arrange(state, child)}
         child={child}
         ai={state.ai}
         send={action}
-        finish={finish}
+        finish={leave}
       />
     );
-  if (["essay", "erase"].includes(type))
-    dialog = (
+  if (["essay", "erase"].includes(screen))
+    workspace = (
       <PhotoTool
+        key={page}
         child={child}
-        kind={type}
+        kind={screen}
         send={action}
         ai={state.ai}
-        finish={() => finish("核对稿已保存到学情")}
+        finish={() => leave("核对稿已保存到学情")}
       />
     );
-  if (type === "receipt" && task)
-    dialog = (
+  if (screen === "receipt" && receipt)
+    workspace = (
       <Receipt
-        task={task}
+        task={receipt}
         retry={(i) => {
-          if (!arrange(state, child).some((u) => u.id === task.items[i].unit)) {
+          if (
+            !arrange(state, child).some((u) => u.id === receipt.items[i].unit)
+          ) {
             setMessage("请先切换到这道题所在的册次。");
             return;
           }
-          open("follow:" + task.id + ":" + i);
+          open("follow:" + receipt.id + ":" + i);
         }}
         remove={() =>
-          action("cancel", { task: id })
-            .then(() => finish("已撤回"))
+          action("cancel", { task: taskId })
+            .then(() => leave("已撤回"))
             .catch(fail)
         }
       />
     );
-  const [screen, taskId, seq] = page.split(":");
+
   const studying =
     (screen === "task" || screen === "correct") && isChild
       ? tasks.find((t) => t.id === taskId)
@@ -370,8 +397,8 @@ function Workspace({
           )}
         </div>
       </header>
-      <div className="shell body">
-        {!isChild && (
+      <div className={"shell body " + (isChild ? "child-zone" : "parent-zone")}>
+        {!isChild && !workspace && (
           <div className="row profiles">
             {state.children.map((p) => (
               <button
@@ -393,10 +420,34 @@ function Workspace({
           </div>
         )}
         {isChild ? (
-          studying ? (
+          screen === "drill" ? (
+            <Drills
+              type={taskId}
+              lessons={state.chinese}
+              exit={() => navigate("home")}
+            />
+          ) : studying ? (
             <Study
               key={page}
               task={studying}
+              continuous={chain === "all"}
+              onCorrected={() => {
+                const queued = tasks
+                  .flatMap((t) =>
+                    t.progress.flatMap((p, i) =>
+                      needsCorrection(p) &&
+                      !(t.id === taskId && i === Number(seq))
+                        ? [{ task: t.id, i, at: p.at }]
+                        : [],
+                    ),
+                  )
+                  .sort((a, b) => b.at - a.at);
+                navigate(
+                  queued.length
+                    ? "correct:" + queued[0].task + ":" + queued[0].i + ":all"
+                    : "mistake",
+                );
+              }}
               send={action}
               correctionIndex={screen === "correct" ? Number(seq) : undefined}
               exit={() => navigate(screen === "correct" ? "mistake" : "home")}
@@ -443,6 +494,19 @@ function Workspace({
               }
             />
           )
+        ) : spaces[screen] ? (
+          <main className="workspace stack">
+            <div className="crumbs screen row">
+              <button className="link" onClick={() => navigate(back)}>
+                <ArrowLeft size={18} />
+                {back === "growth" ? "返回学情" : "返回首页"}
+              </button>
+              <ChevronRight size={16} />
+              <b>{spaces[screen]}</b>
+              <span className="muted">{child.name}</span>
+            </div>
+            {workspace || <p role="status">回执已撤回</p>}
+          </main>
         ) : page === "home" ? (
           <Parent
             key={child.id}
@@ -454,8 +518,9 @@ function Workspace({
             finish={finish}
           />
         ) : page === "profile" ? (
-          <div className="sheet">
+          <div className="profile-page">
             <Settings
+              tasks={tasks}
               key={child.id}
               profile={child}
               save={async (p) => {
@@ -617,11 +682,7 @@ function Workspace({
             if (e.target === e.currentTarget) open("");
           }}
         >
-          <div
-            className={type === "photo" ? "dialog paper-dialog" : "dialog"}
-            role="dialog"
-            aria-modal="true"
-          >
+          <div className="dialog" role="dialog" aria-modal="true">
             <button
               className="close screen"
               aria-label="关闭"

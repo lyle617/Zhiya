@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
 import { InputError } from "../../../../practice/engine.mjs";
+import { registry } from "@zhiya/practice-plugins";
+import { fingerprint } from "../questions.ts";
 import { plan } from "@zhiya/shared";
 type Child = { id: string; grade: number; term: string };
 import { publicItem, generate } from "../questions.ts";
@@ -35,6 +37,43 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
       });
       const ready = [];
       for (const item of data.items) {
+        if (item.kind === "interactive_drill") {
+          const plugin = registry.get("math.calc_choice")!;
+          const lesson = courses.find(
+            (u: any) =>
+              u.id === item.unit &&
+              u.subject === "数学" &&
+              u.grade === p.grade &&
+              u.term === p.term,
+          );
+          const items = Array.from({ length: item.count }, (_, i) => {
+            const seed =
+              Number.parseInt(fingerprint(data.key).slice(0, 6), 16) + i;
+            const expression =
+              p.grade === 1
+                ? (seed % 7) + 3 + "+" + (((seed + 3) % 8) + 1)
+                : lesson?.id === "cnm_p039"
+                  ? i + 1 + "×" + ((seed % 5) + 2)
+                  : (seed % 42) + 10 + "+28";
+            const q = plugin.generate({ expression, seed });
+            return {
+              ...q,
+              subject: "数学",
+              type: "选择",
+              unit: lesson?.id ?? "math.calc_choice",
+              key: fingerprint(q.stem),
+              source: "互动闯关",
+              explanation: "先看运算符号，再检查计算过程。",
+            };
+          });
+          ready.push({
+            id: randomUUID(),
+            kind: item.kind,
+            title: "计算题选答案",
+            items: JSON.stringify(items),
+          });
+          continue;
+        }
         const u = courses.find(
           (u: any) =>
             u.id === item.unit && p.grade === u.grade && p.term === u.term,

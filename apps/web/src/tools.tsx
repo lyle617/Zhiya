@@ -12,6 +12,37 @@ import {
 import { openImage } from "./paper";
 import type { Action, Profile, Task } from "./api";
 
+// 用局部纸面亮度和最深笔画估计灰字阈值，保留深色印刷线。
+function removePencil({ data, width, height }: ImageData) {
+  const block = 40;
+  for (let y = 0; y < height; y += block)
+    for (let x = 0; x < width; x += block) {
+      const right = Math.min(width, x + block),
+        bottom = Math.min(height, y + block);
+      let light = 0,
+        dark = 255;
+      for (let j = y; j < bottom; j++)
+        for (let i = x; i < right; i++) {
+          const p = 4 * (j * width + i);
+          const l = (data[p] + data[p + 1] + data[p + 2]) / 3;
+          light = Math.max(light, l);
+          dark = Math.min(dark, l);
+        }
+      if (light - dark < 14) continue;
+      const threshold = Math.max(
+        light * 0.38,
+        dark < light * 0.4 ? dark + (light - dark) * 0.38 : dark - 1,
+      );
+      for (let j = y; j < bottom; j++)
+        for (let i = x; i < right; i++) {
+          const p = 4 * (j * width + i);
+          const max = Math.max(data[p], data[p + 1], data[p + 2]);
+          const min = Math.min(data[p], data[p + 1], data[p + 2]);
+          if (max - min < 28 && min > threshold && max < light - 5)
+            data[p] = data[p + 1] = data[p + 2] = light;
+        }
+    }
+}
 export function PhotoTool({
   kind,
   child,
@@ -47,6 +78,9 @@ export function PhotoTool({
     }
     canvas.current!.getContext("2d")!.putImageData(pixels, 0, 0);
   }
+  const [compare, setCompare] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [source, setSource] = useState("");
   const [has, setHas] = useState(false);
   const [width, setWidth] = useState(16);
   const [draft, setDraft] = useState("");
@@ -60,7 +94,11 @@ export function PhotoTool({
     try {
       const node = canvas.current!;
       await openImage(file, node);
-      if (erase) original.current = snapshot();
+      if (erase) {
+        original.current = snapshot();
+        setSource(node.toDataURL());
+      }
+      setEditing(false);
       changes.current = [];
       setDraft("");
       setHas(true);
@@ -71,7 +109,7 @@ export function PhotoTool({
   }
   function paint(event: React.PointerEvent<HTMLCanvasElement>, first: boolean) {
     const node = event.currentTarget;
-    if (!erase || !has) return;
+    if (!erase || !has || compare || !event.isPrimary) return;
     const ctx = node.getContext("2d")!;
     const rect = node.getBoundingClientRect();
     const x = ((event.clientX - rect.left) * node.width) / rect.width;
@@ -100,7 +138,10 @@ export function PhotoTool({
         child: child.id,
         image: canvas.current!.toDataURL("image/jpeg", 0.84),
       });
-      if ("draft" in result) setDraft(result.draft);
+      if ("draft" in result) {
+        setDraft(result.draft);
+        setEditing(false);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -108,145 +149,222 @@ export function PhotoTool({
     }
   }
   return (
-    <div className="stack">
+    <div className="stack tool-area">
       <h2 className="screen">{erase ? "试卷擦除" : "作文精批"}</h2>
-      <label className="upload screen">
-        <Upload size={21} />
-        {has ? "更换照片" : "选择图片或拍照"}
-        <input
-          hidden
-          type="file"
-          accept="image/*"
-          disabled={busy}
-          onChange={(e) => pick(e.target.files?.[0])}
-        />
-      </label>
-      <canvas
-        ref={canvas}
-        hidden={!has}
-        className={erase ? "erase" : ""}
-        onPointerDown={(e) => paint(e, true)}
-        onPointerMove={(e) => paint(e, false)}
-      />
-      {has && erase && (
-        <>
-          <div className="row screen">
-            <button className="soft" onClick={() => removeInk("red")}>
-              <Eraser />
-              去红笔
-            </button>
-            <button className="soft" onClick={() => removeInk("blue")}>
-              <Eraser />
-              去蓝笔
-            </button>
-            <button
-              className="soft"
-              onClick={() => {
-                remember();
-                canvas
-                  .current!.getContext("2d")!
-                  .putImageData(original.current!, 0, 0);
-              }}
-            >
-              <RotateCcw />
-              恢复原图
-            </button>
-          </div>
-          <div className="line screen">
-            <label>
-              橡皮大小{" "}
-              <input
-                type="range"
-                min="4"
-                max="50"
-                value={width}
-                onChange={(e) => setWidth(+e.target.value)}
-              />
-            </label>
-            <button
-              className="soft"
-              onClick={() => {
-                const last = changes.current.pop();
-                if (last)
-                  canvas.current!.getContext("2d")!.putImageData(last, 0, 0);
-              }}
-            >
-              <Undo2 />
-              撤销
-            </button>
-          </div>
-          <button className="soft screen" onClick={() => window.print()}>
-            <Printer />
-            打印重练卷
-          </button>
-          <button
-            className="primary screen"
-            disabled={busy}
-            onClick={async () => {
-              const a = document.createElement("a");
-              a.download = "知芽重练.png";
-              a.href = canvas.current!.toDataURL();
-              a.click();
-              setBusy(true);
-              setError("");
-              try {
-                await send("uploads", {
-                  childId: child.id,
-                  kind: "erased",
-                  image: a.href,
-                });
-              } catch {
-                setError("已下载，本机资料库保存失败。");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <Download />
-            保存擦除后的试卷
-          </button>
-        </>
-      )}
-      {!erase && (
-        <>
-          <button
-            className="primary"
-            disabled={busy || !has || !ai}
-            onClick={review}
-          >
-            <Camera />
-            {busy ? "正在识读…" : ai ? "交给 AI 核对" : "AI 服务尚未配置"}
-          </button>
-          <label>
-            家长核对稿
-            <textarea
-              rows={7}
-              value={draft}
-              maxLength={6000}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="可以直接填写或修正识读结果"
+      <div className={erase ? "stack" : "photo-layout"}>
+        <div className="stack">
+          <label className="upload screen">
+            <Upload size={21} />
+            {has ? "更换照片" : "选择图片或拍照"}
+            <input
+              className="sr-only"
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={(e) => pick(e.target.files?.[0])}
             />
           </label>
-          <button
-            className="soft"
-            disabled={!draft.trim() || busy}
-            onClick={async () => {
-              try {
-                await send("review", {
-                  id,
-                  kind: "essay",
-                  child: child.id,
-                  body: draft,
-                });
-                finish();
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
+          <div
+            className={"board " + (erase ? "print-stage" : "")}
+            hidden={!has}
           >
-            确认保存
-          </button>
-        </>
+            {compare && (
+              <img className="screen" alt="擦除前原图" src={source} />
+            )}
+            <canvas
+              ref={canvas}
+              hidden={!has || compare}
+              className={erase ? "erase" : ""}
+              onPointerDown={(e) => paint(e, true)}
+              onPointerMove={(e) => paint(e, false)}
+            />
+          </div>
+        </div>
+        {has && erase && (
+          <>
+            <div className="row screen">
+              <button className="soft" onClick={() => removeInk("red")}>
+                <Eraser />
+                去红笔
+              </button>
+              <button className="soft" onClick={() => removeInk("blue")}>
+                <Eraser />
+                去蓝笔
+              </button>
+              <button
+                className="soft"
+                onClick={() => {
+                  remember();
+                  const pixels = snapshot();
+                  removePencil(pixels);
+                  canvas.current!.getContext("2d")!.putImageData(pixels, 0, 0);
+                }}
+              >
+                <Eraser />
+                去铅笔灰字
+              </button>
+              <button
+                className="soft compare"
+                aria-pressed={compare}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setCompare(true);
+                }}
+                onLostPointerCapture={() => setCompare(false)}
+                onPointerUp={() => setCompare(false)}
+                onPointerCancel={() => setCompare(false)}
+                onKeyDown={(e) => {
+                  if (e.key === " " || e.key === "Enter") setCompare(true);
+                }}
+                onKeyUp={() => setCompare(false)}
+                onBlur={() => setCompare(false)}
+              >
+                按住对比原图
+              </button>
+              <button
+                className="soft"
+                onClick={() => {
+                  remember();
+                  canvas
+                    .current!.getContext("2d")!
+                    .putImageData(original.current!, 0, 0);
+                }}
+              >
+                <RotateCcw />
+                恢复原图
+              </button>
+            </div>
+            <div className="line screen">
+              <label>
+                橡皮大小{" "}
+                <input
+                  type="range"
+                  min="4"
+                  max="50"
+                  value={width}
+                  onChange={(e) => setWidth(+e.target.value)}
+                />
+              </label>
+              <button
+                className="soft"
+                onClick={() => {
+                  const last = changes.current.pop();
+                  if (last)
+                    canvas.current!.getContext("2d")!.putImageData(last, 0, 0);
+                }}
+              >
+                <Undo2 />
+                撤销
+              </button>
+            </div>
+            <button className="soft screen" onClick={() => window.print()}>
+              <Printer />
+              打印重练卷
+            </button>
+            <button
+              className="primary screen"
+              disabled={busy}
+              onClick={async () => {
+                const a = document.createElement("a");
+                a.download = "知芽重练.png";
+                a.href = canvas.current!.toDataURL();
+                a.click();
+                setBusy(true);
+                setError("");
+                try {
+                  await send("uploads", {
+                    childId: child.id,
+                    kind: "erased",
+                    image: a.href,
+                  });
+                } catch {
+                  setError("已下载，本机资料库保存失败。");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <Download />
+              保存擦除后的试卷
+            </button>
+          </>
+        )}
+        {!erase && (
+          <div className="sheet stack">
+            <button
+              className="primary"
+              disabled={busy || !has || !ai}
+              onClick={review}
+            >
+              <Camera />
+              {busy ? "正在识读…" : ai ? "交给 AI 核对" : "AI 服务尚未配置"}
+            </button>
+            <div className="segments">
+              {["结构化批注", "家长核对稿"].map((title, i) => (
+                <button
+                  key={title}
+                  aria-pressed={editing === !!i}
+                  onClick={() => setEditing(!!i)}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+            {!editing ? (
+              <div className="stack">
+                {draft.trim() ? (
+                  draft
+                    .trim()
+                    .split(/\n+/)
+                    .map((line, i) => (
+                      <div className="annotation" key={i}>
+                        {line.replace(/\*\*/g, "")}
+                      </div>
+                    ))
+                ) : (
+                  <p className="muted" role="status">
+                    上传作文后，在这里查看亮点、修改建议和启发问题。
+                  </p>
+                )}
+              </div>
+            ) : (
+              <label>
+                家长核对稿
+                <textarea
+                  rows={7}
+                  value={draft}
+                  maxLength={6000}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder="可以直接填写或修正识读结果"
+                />
+              </label>
+            )}
+            <button
+              className="soft"
+              disabled={!draft.trim() || busy}
+              onClick={async () => {
+                try {
+                  await send("review", {
+                    id,
+                    kind: "essay",
+                    child: child.id,
+                    body: draft,
+                  });
+                  finish();
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              确认保存
+            </button>
+          </div>
+        )}
+      </div>
+      {!erase && (
+        <p className="guide-rail">
+          🛡️ 防代写护栏：仅局部点拨，不生成整篇代写范文
+        </p>
       )}
       {error && <p role="alert">{error}</p>}
     </div>
@@ -262,58 +380,126 @@ export function Receipt({
   remove: () => void;
   retry: (index: number) => void;
 }) {
+  const [preview, setPreview] = useState(task.kind === "print");
+  const [compact, setCompact] = useState(false);
   return (
     <div className="stack">
-      <h2>{task.title}</h2>
-      {task.items.map((item, i) => (
-        <div className="print-row" key={i}>
-          <p>
-            {i + 1}. {item.stem}
-          </p>
-          {item.options && <p>{item.options.join("　　 ")}</p>}
-          {task.progress[i] && (
-            <p className="muted screen">
-              首答 {task.progress[i].value} ·{" "}
-              {task.progress[i].correct
-                ? "正确"
-                : task.progress[i].correction
-                  ? "答错"
-                  : "待订正"}
-              {task.progress[i].help ? " · 首答前用过提示" : ""}
-              {task.progress[i].help === null && " · 纸面作答，独立性未确认"}
-              {task.progress[i].correction && (
-                <>
-                  <br />
-                  已订正 · {task.progress[i].correction.value} ·{" "}
-                  {new Date(task.progress[i].correction.at).toLocaleString(
-                    "zh-CN",
-                    { timeZone: "Asia/Shanghai" },
-                  )}
-                </>
-              )}
-            </p>
-          )}
-          {item.guide && (
-            <p className="tip screen">
-              {task.progress[i] && !task.progress[i].help ? "订正提示" : "提示"}{" "}
-              · 第 {item.guide.level} 步 · {item.guide.hint}
-            </p>
-          )}
-          {task.progress[i]?.correct === false && !item.voice && (
-            <button className="soft screen" onClick={() => retry(i)}>
-              核对错因与追练
+      <div className="line screen">
+        <div className="segments">
+          {["查看回执", "A4 打印预览"].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={preview === !!i}
+              onClick={() => setPreview(!!i)}
+            >
+              {label}
             </button>
-          )}
-          <details className="screen">
-            <summary>查看参考答案</summary>
-            {item.answer}　{item.explanation}
-          </details>
+          ))}
         </div>
-      ))}
-      <button className="primary screen" onClick={() => window.print()}>
-        <Printer />
-        打印题目
-      </button>
+        <button className="primary" onClick={() => window.print()}>
+          <Printer />
+          打印题目
+        </button>
+      </div>
+      {preview && (
+        <div className="segments screen">
+          {["护眼大字留白版", "紧凑标准版"].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={compact === !!i}
+              onClick={() => setCompact(!!i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="board preview print-stage" hidden={!preview}>
+        <section className={"a4-sheet " + (compact ? "compact" : "large")}>
+          <h2>
+            {task.title} · {task.kind === "dictation" ? "听写练习" : "巩固练习"}
+          </h2>
+          <p className="line">
+            <span>姓名　__________</span>
+            <span>日期　__________</span>
+          </p>
+          {task.items.map((item, i) => (
+            <div className="print-row" key={i}>
+              <p>
+                {i + 1}. {item.stem}
+              </p>
+              {item.options && <p>{item.options.join("　　 ")}</p>}
+              {item.voice ? (
+                <div aria-label="听写田字格">
+                  {Array.from(
+                    { length: Array.from(item.voice).length },
+                    (_, j) => (
+                      <span key={j} className="tzg" />
+                    ),
+                  )}
+                </div>
+              ) : (
+                item.subject === "数学" && (
+                  <div className="work-space" aria-label="竖式演算留白" />
+                )
+              )}
+            </div>
+          ))}
+        </section>
+      </div>
+      {!preview && (
+        <div className="sheet stack screen">
+          <h2>{task.title}</h2>
+          {task.items.map((item, i) => (
+            <div className="print-row" key={i}>
+              <p>
+                {i + 1}. {item.stem}
+              </p>
+              {item.options && <p>{item.options.join("　　 ")}</p>}
+              {task.progress[i] && (
+                <p className="muted screen">
+                  首答 {task.progress[i].value} ·{" "}
+                  {task.progress[i].correct
+                    ? "正确"
+                    : task.progress[i].correction
+                      ? "答错"
+                      : "待订正"}
+                  {task.progress[i].help ? " · 首答前用过提示" : ""}
+                  {task.progress[i].help === null &&
+                    " · 纸面作答，独立性未确认"}
+                  {task.progress[i].correction && (
+                    <>
+                      <br />
+                      已订正 · {task.progress[i].correction.value} ·{" "}
+                      {new Date(task.progress[i].correction.at).toLocaleString(
+                        "zh-CN",
+                        { timeZone: "Asia/Shanghai" },
+                      )}
+                    </>
+                  )}
+                </p>
+              )}
+              {item.guide && (
+                <p className="tip screen">
+                  {task.progress[i] && !task.progress[i].help
+                    ? "订正提示"
+                    : "提示"}{" "}
+                  · 第 {item.guide.level} 步 · {item.guide.hint}
+                </p>
+              )}
+              {task.progress[i]?.correct === false && !item.voice && (
+                <button className="soft screen" onClick={() => retry(i)}>
+                  核对错因与追练
+                </button>
+              )}
+              <details className="screen">
+                <summary>查看参考答案</summary>
+                {item.answer}　{item.explanation}
+              </details>
+            </div>
+          ))}
+        </div>
+      )}
       {!task.progress.length && (
         <button className="soft screen" onClick={remove}>
           <Trash2 />

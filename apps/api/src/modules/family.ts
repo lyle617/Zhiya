@@ -34,13 +34,17 @@ export function family({
         progress,
         items: items.map((q: any, i: number) => ({
           ...publicItem(q),
+          subject:
+            courses.find((u: any) => u.id === q.unit)?.subject ?? q.subject,
           guide: lastGuide(t.id, i),
           canExample:
             progress[i]?.correct === false &&
             !progress[i].correction &&
             canShowExample(t.id, i, q),
-          ...(q.voice ? { voice: q.voice } : {}),
-          ...(progress[i] || !role
+          ...(q.voice
+            ? { dictation: true, ...(!role ? { voice: q.voice } : {}) }
+            : {}),
+          ...(progress[i]?.correct || progress[i]?.correction || !role
             ? { answer: q.answer, explanation: q.explanation }
             : {}),
         })),

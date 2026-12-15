@@ -26,6 +26,7 @@ export type Course = {
 };
 export type Profile = ChildProfile;
 export type Item = {
+  subject?: string;
   guide?: Guide;
   canExample?: boolean;
   stem: string;
@@ -33,6 +34,7 @@ export type Item = {
   answer?: string;
   explanation?: string;
   voice?: string;
+  dictation?: boolean;
   options?: string[];
 };
 export type Task = {
@@ -103,6 +105,28 @@ export async function send<K extends Endpoint>(
   return json;
 }
 export type Action = typeof send;
+export async function listPlugins() {
+  const response = await client.plugins.$get();
+  if (!response.ok) throw Error("加载闯关题型失败");
+  return (await response.json()).plugins;
+}
+export async function generateDrill(
+  type: string,
+  seed: number,
+  retryId?: string,
+  unit?: string,
+) {
+  const response = await client.drills.generate.$post({
+    json: { type, seed, retryId, unit },
+  });
+  if (!response.ok) throw Error("本册暂时没有这类题，请换一种练习。");
+  return response.json();
+}
+export async function submitDrill(id: string, answer: string) {
+  const response = await client.drills.submit.$post({ json: { id, answer } });
+  if (!response.ok) throw Error("提交失败，请重试。");
+  return response.json();
+}
 export async function fetchState(
   selected: string,
   full: boolean,
@@ -175,7 +199,8 @@ export const labels: Record<string, string> = {
   print: "巩固卷",
   oral: "口算热身",
   dictation: "生字听写",
-  challenge: "互动闯关",
+  challenge: "语文专项",
+  interactive_drill: "互动闯关",
   revisit: "隔天复习",
   paper: "拍照批改",
 };
