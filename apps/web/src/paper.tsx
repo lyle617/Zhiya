@@ -1,0 +1,343 @@
+import { useState, useEffect } from "react";
+import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
+import type { PaperLine } from "../../api/src/paper";
+import { send as request, type Action, type Profile, type Course } from "./api";
+
+export async function openImage(file: File, node: HTMLCanvasElement) {
+  const photo = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1800 / Math.max(photo.width, photo.height));
+    node.width = Math.round(photo.width * scale);
+    node.height = Math.round(photo.height * scale);
+    const ctx = node.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, node.width, node.height);
+    ctx.drawImage(photo, 0, 0, node.width, node.height);
+  } finally {
+    photo.close();
+  }
+}
+function result(r: PaperLine) {
+  if (!r.value.trim() || !r.answer.trim()) return "待核对";
+  const clean = (s: string) =>
+    s.trim().normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
+  return clean(r.value) === clean(r.answer) ? "正确" : "错题";
+}
+export function Paper({
+  child,
+  courses,
+  page,
+  ai,
+  send,
+  finish,
+}: {
+  child: Profile;
+  courses: Course[];
+  page?: string;
+  ai: boolean;
+  send: Action;
+  finish: (s: string) => void;
+}) {
+  const [id, setId] = useState(() => page || crypto.randomUUID());
+  const [version, setVersion] = useState(0);
+  const [image, show] = useState("");
+  const [rows, setRows] = useState<PaperLine[]>([]);
+  const [index, select] = useState(0);
+  const [unit, choose] = useState("");
+  const [busy, wait] = useState(!!page);
+  const [error, fail] = useState("");
+  useEffect(() => {
+    if (!page) return;
+    request("paper", { id: page, child: child.id })
+      .then((p) => {
+        show(p.image);
+        setVersion(p.version);
+        setRows(p.rows);
+        select(
+          Math.max(
+            0,
+            p.rows.findIndex(
+              (r: PaperLine) => !r.archived && r.status !== "ignore",
+            ),
+          ),
+        );
+      })
+      .catch((e) => fail(e.message))
+      .finally(() => wait(false));
+  }, [page, child.id]);
+  const row = rows[index];
+  const accepted = rows.filter((r) => !r.archived && r.status === "accept");
+  const pending = rows.filter((r) => r.status === "pending").length;
+  const options = (
+    <>
+      <option value="">选择本册课次</option>
+      {courses.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.subject} · {c.title}
+        </option>
+      ))}
+    </>
+  );
+  function change(p: Partial<PaperLine>) {
+    setRows(rows.map((r, i) => (i === index ? { ...r, ...p } : r)));
+  }
+  async function pick(file?: File) {
+    if (!file) return;
+    wait(true);
+    fail("");
+    try {
+      const node = document.createElement("canvas");
+      await openImage(file, node);
+      show(node.toDataURL("image/jpeg", 0.9));
+      setRows([]);
+      select(0);
+      setId(crypto.randomUUID());
+    } catch {
+      fail("图片无法打开，请选择另一张照片。");
+    } finally {
+      wait(false);
+    }
+  }
+  async function read() {
+    wait(true);
+    fail("");
+    try {
+      const res = await send("photo", {
+        child: child.id,
+        kind: "photo",
+        image,
+      });
+      setRows(res.rows.map((r: PaperLine) => ({ ...r, unit })));
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function save(publish: boolean) {
+    wait(true);
+    fail("");
+    try {
+      await send("archive", {
+        id,
+        version,
+        child: child.id,
+        image: version ? undefined : image,
+        rows,
+        publish,
+      });
+      finish(publish ? "已归档，错题已加入错题再练" : "已暂存到学情");
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  function add() {
+    select(rows.length);
+    setRows([
+      ...rows,
+      {
+        number: String(rows.length + 1),
+        stem: "",
+        value: "",
+        answer: "",
+        unit,
+        status: "pending",
+        reason: "手动录入",
+        archived: false,
+      },
+    ]);
+  }
+  return (
+    <div className="stack">
+      <h2>
+        <Camera />
+        整页批改 · {child.name}
+      </h2>
+      {!page && !rows.length && (
+        <label className="upload">
+          <Upload />
+          {image ? "更换照片" : "选择图片或拍照"}
+          <input
+            hidden
+            type="file"
+            accept="image/*"
+            disabled={busy}
+            onChange={(e) => pick(e.target.files?.[0])}
+          />
+        </label>
+      )}
+      {image && (
+        <div className="paper-grid">
+          <div className="paper-image">
+            <img alt="作业原图" src={image} />
+            {rows.map(
+              (r, i) =>
+                r.box && (
+                  <button
+                    key={i}
+                    aria-label={"定位第" + r.number + "题"}
+                    aria-pressed={index === i}
+                    onClick={() => select(i)}
+                    style={{
+                      left: r.box[0] + "%",
+                      top: r.box[1] + "%",
+                      width: r.box[2] + "%",
+                      height: r.box[3] + "%",
+                    }}
+                  />
+                ),
+            )}
+          </div>
+          <div className="stack">
+            <label>
+              整页课次
+              <select
+                value={unit}
+                disabled={busy}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  setRows(
+                    rows.map((r) =>
+                      r.archived ? r : { ...r, unit: e.target.value },
+                    ),
+                  );
+                }}
+              >
+                {options}
+              </select>
+            </label>
+            {!rows.length && (
+              <button className="primary" disabled={busy || !ai} onClick={read}>
+                <Camera />
+                {busy
+                  ? "正在逐题识读与核验…"
+                  : ai
+                    ? "交给 AI 核对"
+                    : "AI 服务尚未配置"}
+              </button>
+            )}
+            {row && (
+              <>
+                <div className="row paper-tabs">
+                  {rows.map((r, i) => (
+                    <button
+                      key={i}
+                      className="soft"
+                      aria-pressed={index === i}
+                      onClick={() => select(i)}
+                    >
+                      {r.number}{" "}
+                      {r.archived
+                        ? "已归档"
+                        : r.status === "ignore"
+                          ? "忽略"
+                          : r.status === "pending"
+                            ? "待核对"
+                            : result(r)}
+                    </button>
+                  ))}
+                </div>
+                <p className="muted">
+                  第 {row.number} 题 · {row.reason}
+                </p>
+                <fieldset className="stack" disabled={busy || row.archived}>
+                  <label>
+                    题干
+                    <textarea
+                      rows={2}
+                      value={row.stem}
+                      maxLength={300}
+                      onChange={(e) => change({ stem: e.target.value })}
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label>
+                      原答
+                      <input
+                        value={row.value}
+                        maxLength={80}
+                        onChange={(e) => change({ value: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      参考答案
+                      <input
+                        value={row.answer}
+                        maxLength={80}
+                        onChange={(e) => change({ answer: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    本题课次
+                    <select
+                      value={row.unit}
+                      onChange={(e) => change({ unit: e.target.value })}
+                    >
+                      {options}
+                    </select>
+                  </label>
+                  <div className="row">
+                    {(["pending", "accept", "ignore"] as const).map((s) => (
+                      <button
+                        key={s}
+                        className="soft"
+                        aria-pressed={row.status === s}
+                        onClick={() => change({ status: s })}
+                      >
+                        {s === "pending"
+                          ? "待核对"
+                          : s === "accept"
+                            ? "确认" +
+                              (result(row) === "待核对" ? "" : result(row))
+                            : "忽略"}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            )}
+            <button
+              className="soft"
+              disabled={busy || rows.length >= 80}
+              onClick={add}
+            >
+              <Plus />
+              手动补题
+            </button>
+          </div>
+        </div>
+      )}
+      {!!rows.length && (
+        <div className="line">
+          <p>
+            待归档 {accepted.length} 题 · 错题{" "}
+            {accepted.filter((r) => result(r) === "错题").length} · 待核对{" "}
+            {pending} 题
+          </p>
+          <div className="row">
+            <button
+              className="soft"
+              disabled={busy}
+              onClick={() => save(false)}
+            >
+              <Save />
+              暂存
+            </button>
+            <button
+              className="primary"
+              disabled={busy || !accepted.length}
+              onClick={() => save(true)}
+            >
+              <Archive />
+              确认归档
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

@@ -22,6 +22,12 @@ import {
 } from "../../../practice/engine.mjs";
 import { reviewPhoto, type Provider } from "./provider.ts";
 import {
+  paperInput,
+  paperAttempt,
+  readPaper,
+  type PaperLine,
+} from "./paper.ts";
+import {
   dayOf,
   dictationItem,
   evaluateGrowth,
@@ -123,6 +129,7 @@ export function createApp(filename: string, provider: Provider | null) {
       "CREATE TABLE IF NOT EXISTS coaching(task TEXT REFERENCES tasks ON DELETE CASCADE, seq INTEGER, level INTEGER, body TEXT, PRIMARY KEY(task,seq,level))",
       "CREATE TABLE IF NOT EXISTS retries(task TEXT REFERENCES tasks ON DELETE CASCADE, seq INTEGER, digest TEXT, PRIMARY KEY(task,seq,digest))",
       "CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY,child TEXT REFERENCES children,kind TEXT,body TEXT,created INTEGER)",
+      "CREATE TABLE IF NOT EXISTS papers(id TEXT PRIMARY KEY,child TEXT REFERENCES children,image TEXT,digest TEXT,body TEXT,version INTEGER,created INTEGER,request TEXT,UNIQUE(child,digest))",
     ].join(";"),
   );
   const orm = drizzle(async (query, params, method) => {
@@ -289,9 +296,44 @@ export function createApp(filename: string, provider: Provider | null) {
         children: filtered,
         tasks: list,
         growth: summarize(snapshots, courses),
+        papers: role
+          ? []
+          : db
+              .prepare(
+                "SELECT id,child,body,created FROM papers ORDER BY created DESC",
+              )
+              .all()
+              .map((p) => {
+                const lines: PaperLine[] = JSON.parse(String(p.body));
+                return {
+                  id: p.id,
+                  child: p.child,
+                  created: p.created,
+                  total: lines.length,
+                  pending: lines.filter(
+                    (r) => !r.archived && r.status !== "ignore",
+                  ).length,
+                };
+              }),
         reviews,
         today,
         courses: role ? [] : units,
+        chinese: role
+          ? courses
+              .filter(
+                (u: any) =>
+                  u.subject === "语文" &&
+                  u.grade === filtered[0].grade &&
+                  u.term === filtered[0].term,
+              )
+              .map((u: any) => ({
+                id: u.id,
+                title: u.title,
+                section: u.section,
+                words: u.terms?.length || 0,
+                types: [...new Set<string>(u.items.map((q: any) => q.type))],
+              }))
+          : [],
         pack: bank.kind,
       });
     })
@@ -437,12 +479,14 @@ export function createApp(filename: string, provider: Provider | null) {
         "json",
         z.object({
           kind: z.enum(["mistake", "oral", "dictation", "challenge"]),
+          unit: z.string().max(100).optional(),
+          type: z.string().max(30).optional(),
         }),
       ),
       async (c) => {
         const child = c.get("child");
         if (!child) return c.json({ error: "请先进入孩子端" }, 403);
-        const { kind } = c.req.valid("json");
+        const { kind, unit: lesson, type } = c.req.valid("json");
         const profile = db
           .prepare("SELECT * FROM children WHERE id=?")
           .get(child) as Child;
@@ -451,6 +495,8 @@ export function createApp(filename: string, provider: Provider | null) {
           tasks(child).find(
             (t) =>
               t.kind === kind &&
+              (!lesson || JSON.parse(t.items)[0]?.unit === lesson) &&
+              (!type || JSON.parse(t.items)[0]?.type === type) &&
               JSON.parse(t.progress).length < JSON.parse(t.items).length,
           );
         const current = existing();
@@ -474,8 +520,14 @@ export function createApp(filename: string, provider: Provider | null) {
             pool.some((u: any) => u.id === h.unit),
         );
         const choices = pool.filter((u: any) => {
+          if (lesson && u.id !== lesson) return false;
           if (kind === "mistake") return u.id === missed?.unit;
-          if (kind === "dictation") return u.terms?.length >= 3;
+          if (kind === "dictation")
+            return u.subject === "语文" && u.terms?.length >= 3;
+          if (kind === "challenge" && type)
+            return (
+              u.subject === "语文" && u.items.some((q: any) => q.type === type)
+            );
           if (kind === "challenge")
             return (
               u.subject === "语文" &&
@@ -494,9 +546,15 @@ export function createApp(filename: string, provider: Provider | null) {
               ? "本册暂时没有需要订正的错题。"
               : "本册还没有可用的材料。",
           );
+        const seen = new Set(history.map((a) => a.key));
         const items =
           kind === "dictation"
-            ? unit.terms
+            ? [...unit.terms]
+                .sort(
+                  (a: string, b: string) =>
+                    Number(seen.has(unit.id + "-" + a)) -
+                    Number(seen.has(unit.id + "-" + b)),
+                )
                 .slice(0, 3)
                 .map((voice: string, i: number) =>
                   dictationItem(unit.id, voice, i),
@@ -515,8 +573,14 @@ export function createApp(filename: string, provider: Provider | null) {
               : unit.items
                   .filter((q: any) =>
                     kind === "challenge"
-                      ? q.options
+                      ? type
+                        ? q.type === type
+                        : q.options
                       : /^\d+[＋－×÷]/.test(q.stem),
+                  )
+                  .sort(
+                    (a: any, b: any) =>
+                      Number(seen.has(a.key)) - Number(seen.has(b.key)),
                   )
                   .slice(0, 3);
         authorize(c.get("token"), child);
@@ -740,6 +804,115 @@ export function createApp(filename: string, provider: Provider | null) {
       });
     })
     .post(
+      "/api/paper",
+      zValidator(
+        "json",
+        z.object({ id: z.string().uuid(), child: z.string().uuid() }),
+      ),
+      (c) => {
+        const { id, child } = c.req.valid("json");
+        const page = db
+          .prepare(
+            "SELECT image,body,version FROM papers WHERE id=? AND child=?",
+          )
+          .get(id, child);
+        if (!page) throw new InputError("没有找到原卷。");
+        return c.json({
+          image: page.image,
+          rows: JSON.parse(String(page.body)),
+          version: page.version,
+        });
+      },
+    )
+    .post("/api/archive", zValidator("json", paperInput), (c) => {
+      const data = c.req.valid("json");
+      const { id, child, rows, version, publish, image } = data;
+      const profile = db
+        .prepare("SELECT grade,term FROM children WHERE id=?")
+        .get(child);
+      if (!profile) throw new InputError("请选择孩子。");
+      const request = fingerprint(JSON.stringify(data));
+      const saved = db
+        .prepare("SELECT child,body,version,request FROM papers WHERE id=?")
+        .get(id);
+      if (saved?.request === request) return c.json({ ok: true });
+      if (
+        (saved && (saved.child !== child || saved.version !== version)) ||
+        (!saved && (version !== 0 || !image))
+      )
+        return c.json({ error: "这一页有新进度，请从学情重新打开。" }, 409);
+      const prior: PaperLine[] = saved ? JSON.parse(String(saved.body)) : [];
+      if (rows.length < prior.length)
+        throw new InputError("请保留原题，或标记忽略。");
+      const now = Date.now();
+      const accepted = [];
+      for (const [i, r] of rows.entries()) {
+        if (prior[i]?.archived) {
+          rows[i] = prior[i];
+          continue;
+        }
+        r.archived = false;
+        if (!publish || r.status !== "accept") continue;
+        if (
+          !units.some(
+            (u: any) =>
+              u.id === r.unit &&
+              u.grade === profile.grade &&
+              u.term === profile.term,
+          )
+        )
+          throw new InputError("请为第 " + r.number + " 题选择本册课次。");
+        accepted.push(paperAttempt(r, now));
+        r.archived = true;
+      }
+      const digest = image ? fingerprint(image) : null;
+      if (
+        !saved &&
+        db
+          .prepare("SELECT 1 FROM papers WHERE child=? AND digest=?")
+          .get(child, digest)
+      )
+        return c.json({ error: "这一页已保存，请在学情中继续核对。" }, 409);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const body = JSON.stringify(rows);
+        if (saved) {
+          const result = db
+            .prepare(
+              "UPDATE papers SET body=?,version=version+1,request=? WHERE id=? AND version=?",
+            )
+            .run(body, request, id, version);
+          if (!result.changes) throw new InputError("请刷新后重新核对。");
+        } else
+          db.prepare("INSERT INTO papers VALUES(?,?,?,?,?,?,?,?)").run(
+            id,
+            child,
+            image!,
+            digest,
+            body,
+            1,
+            now,
+            request,
+          );
+        if (accepted.length)
+          db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+            randomUUID(),
+            child,
+            dateKey(),
+            "paper",
+            "纸笔作业",
+            JSON.stringify(accepted.map((a) => a.item)),
+            JSON.stringify(accepted.map((a) => a.attempt)),
+            now,
+          );
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      return c.json({ ok: true });
+    })
+    .post(
       "/api/photo",
       zValidator(
         "json",
@@ -754,6 +927,11 @@ export function createApp(filename: string, provider: Provider | null) {
         const p = (await all()).find((p) => p.id === input.child);
         if (!p || !provider)
           throw new InputError("请先配置 AI 服务并选择孩子。");
+        if (input.kind === "photo") {
+          const rows = await readPaper(provider, input.image, p.grade);
+          authorize(c.get("token"), null);
+          return c.json({ rows });
+        }
         const draft = await reviewPhoto(
           provider,
           input.image,

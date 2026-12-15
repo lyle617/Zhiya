@@ -1,5 +1,15 @@
 import { useRef, useState } from "react";
-import { Camera, Download, Printer, Trash2, Undo2, Upload } from "lucide-react";
+import {
+  Camera,
+  Download,
+  Printer,
+  Trash2,
+  Undo2,
+  Upload,
+  RotateCcw,
+  Eraser,
+} from "lucide-react";
+import { openImage } from "./paper";
 import type { Action, Profile, Task } from "./api";
 
 export function PhotoTool({
@@ -17,6 +27,26 @@ export function PhotoTool({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const changes = useRef<ImageData[]>([]);
+  const original = useRef<ImageData | null>(null);
+  function snapshot() {
+    const node = canvas.current!;
+    return node.getContext("2d")!.getImageData(0, 0, node.width, node.height);
+  }
+  function remember() {
+    if (changes.current.length >= 6) changes.current.shift();
+    changes.current.push(snapshot());
+  }
+  function removeInk(color: "red" | "blue") {
+    remember();
+    const pixels = snapshot();
+    const data = pixels.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+      const diff = color === "red" ? r - Math.max(g, b) : b - Math.max(r, g);
+      if (diff > 22) data[i] = data[i + 1] = data[i + 2] = 255;
+    }
+    canvas.current!.getContext("2d")!.putImageData(pixels, 0, 0);
+  }
   const [has, setHas] = useState(false);
   const [width, setWidth] = useState(16);
   const [draft, setDraft] = useState("");
@@ -28,13 +58,9 @@ export function PhotoTool({
     if (!file) return;
     setError("");
     try {
-      const photo = await createImageBitmap(file);
       const node = canvas.current!;
-      const scale = Math.min(1, 1600 / Math.max(photo.width, photo.height));
-      node.width = photo.width * scale;
-      node.height = photo.height * scale;
-      node.getContext("2d")!.drawImage(photo, 0, 0, node.width, node.height);
-      photo.close();
+      await openImage(file, node);
+      if (erase) original.current = snapshot();
       changes.current = [];
       setDraft("");
       setHas(true);
@@ -52,13 +78,13 @@ export function PhotoTool({
     const y = ((event.clientY - rect.top) * node.height) / rect.height;
     if (first) {
       node.setPointerCapture(event.pointerId);
-      if (changes.current.length >= 6) changes.current.shift();
-      changes.current.push(ctx.getImageData(0, 0, node.width, node.height));
+      remember();
       ctx.lineCap = "round";
       ctx.strokeStyle = "white";
       ctx.lineWidth = (width * node.width) / rect.width;
       ctx.beginPath();
       ctx.moveTo(x, y);
+      ctx.lineTo(x + 0.01, y);
     }
     if (node.hasPointerCapture(event.pointerId)) {
       ctx.lineTo(x, y);
@@ -83,8 +109,8 @@ export function PhotoTool({
   }
   return (
     <div className="stack">
-      <h2>{erase ? "试卷擦除" : kind === "essay" ? "作文精批" : "整页批改"}</h2>
-      <label className="upload">
+      <h2 className="screen">{erase ? "试卷擦除" : "作文精批"}</h2>
+      <label className="upload screen">
         <Upload size={21} />
         {has ? "更换照片" : "选择图片或拍照"}
         <input
@@ -104,7 +130,29 @@ export function PhotoTool({
       />
       {has && erase && (
         <>
-          <div className="line">
+          <div className="row screen">
+            <button className="soft" onClick={() => removeInk("red")}>
+              <Eraser />
+              去红笔
+            </button>
+            <button className="soft" onClick={() => removeInk("blue")}>
+              <Eraser />
+              去蓝笔
+            </button>
+            <button
+              className="soft"
+              onClick={() => {
+                remember();
+                canvas
+                  .current!.getContext("2d")!
+                  .putImageData(original.current!, 0, 0);
+              }}
+            >
+              <RotateCcw />
+              恢复原图
+            </button>
+          </div>
+          <div className="line screen">
             <label>
               橡皮大小{" "}
               <input
@@ -127,8 +175,12 @@ export function PhotoTool({
               撤销
             </button>
           </div>
+          <button className="soft screen" onClick={() => window.print()}>
+            <Printer />
+            打印重练卷
+          </button>
           <button
-            className="primary"
+            className="primary screen"
             onClick={() => {
               const a = document.createElement("a");
               a.download = "知芽重练.png";
@@ -214,6 +266,7 @@ export function Receipt({
                   ? "答错"
                   : "待订正"}
               {task.progress[i].help ? " · 首答前用过提示" : ""}
+              {task.progress[i].help === null && " · 纸面作答，独立性未确认"}
               {task.progress[i].correction && (
                 <>
                   <br />

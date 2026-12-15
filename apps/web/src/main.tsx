@@ -28,7 +28,8 @@ import {
 } from "./api";
 import { Parent, Settings, LessonForm, arrange } from "./parent";
 import { PhotoTool, Receipt } from "./tools";
-import { ChildHome, Study } from "./child";
+import { Paper } from "./paper";
+import { ChildHome, Study, Chinese } from "./child";
 import { Growth, Mistakes, isCurrent } from "./growth";
 import { Weekly } from "./weekly";
 import "./style.css";
@@ -127,9 +128,10 @@ function Workspace({
   const child =
     state.children.find((p) => p.id === profile) || state.children[0];
   const tasks = state.tasks.filter((t) => t.child === child.id);
+  const papers = (state.papers ?? []).filter((p) => p.child === child.id);
   const goals = (state.growth ?? []).filter((g) => g.child === child.id);
-  function start(kind: string) {
-    action("self", { kind })
+  function start(kind: string, unit?: string, type?: string) {
+    action("self", { kind, unit, type })
       .then((r) => navigate("task:" + r.id))
       .catch(fail);
   }
@@ -235,7 +237,19 @@ function Workspace({
         kind={type === "retry" || source ? "mistake" : type}
       />
     );
-  if (["photo", "essay", "erase"].includes(type))
+  if (type === "photo")
+    dialog = (
+      <Paper
+        key={id || child.id}
+        page={id}
+        courses={arrange(state, child)}
+        child={child}
+        ai={state.ai}
+        send={action}
+        finish={finish}
+      />
+    );
+  if (["essay", "erase"].includes(type))
     dialog = (
       <PhotoTool
         child={child}
@@ -404,7 +418,9 @@ function Workspace({
               start={(kind) =>
                 ["mistake", "growth"].includes(kind)
                   ? navigate(kind)
-                  : start(kind)
+                  : ["dictation", "challenge"].includes(kind)
+                    ? open(kind)
+                    : start(kind)
               }
             />
           )
@@ -469,6 +485,24 @@ function Workspace({
         ) : (
           <section className="stack">
             <h1>{child.name}的学情</h1>
+            {papers
+              .filter((p) => p.pending)
+              .map((p) => (
+                <button
+                  key={p.id}
+                  className="list-row"
+                  onClick={() => open("photo:" + p.id)}
+                >
+                  <span>
+                    作业原卷 · {p.total} 题
+                    <small>
+                      {new Date(p.created).toLocaleDateString("zh-CN")}
+                    </small>
+                  </span>
+                  {p.pending} 题待核对
+                  <ChevronRight />
+                </button>
+              ))}
             <Weekly
               key={child.id}
               today={state.today}
@@ -500,6 +534,24 @@ function Workspace({
                 <ChevronRight />
               </button>
             ))}
+            {papers
+              .filter((p) => !p.pending)
+              .map((p) => (
+                <button
+                  key={p.id}
+                  className="list-row"
+                  onClick={() => open("photo:" + p.id)}
+                >
+                  <span>
+                    作业原卷 · {p.total} 题
+                    <small>
+                      {new Date(p.created).toLocaleDateString("zh-CN")}
+                    </small>
+                  </span>
+                  查看原卷
+                  <ChevronRight />
+                </button>
+              ))}
             {state.reviews
               .filter((r) => r.child === child.id)
               .map((r) => (
@@ -514,6 +566,27 @@ function Workspace({
           </section>
         )}
       </div>
+      {isChild && ["dictation", "challenge"].includes(type) && (
+        <div className="scrim">
+          <div className="dialog" role="dialog" aria-modal="true">
+            <button
+              className="close"
+              aria-label="关闭"
+              onClick={() => open("")}
+            >
+              <X />
+            </button>
+            <Chinese
+              lessons={state.chinese ?? []}
+              dictation={type === "dictation"}
+              begin={(unit, topic) => {
+                open("");
+                start(type, unit, topic);
+              }}
+            />
+          </div>
+        </div>
+      )}
       {dialog && (
         <div
           className="scrim"
@@ -521,7 +594,11 @@ function Workspace({
             if (e.target === e.currentTarget) open("");
           }}
         >
-          <div className="dialog" role="dialog" aria-modal="true">
+          <div
+            className={type === "photo" ? "dialog paper-dialog" : "dialog"}
+            role="dialog"
+            aria-modal="true"
+          >
             <button
               className="close screen"
               aria-label="关闭"

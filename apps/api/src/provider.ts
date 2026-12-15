@@ -46,7 +46,18 @@ export function configuredProvider() {
       api: openAICompletionsApi(),
     }),
   );
-  return { call, model, models, apiKey: env.OPENAI_API_KEY };
+  const verifier = env.OPENAI_VERIFIER_MODEL;
+  return {
+    call,
+    model,
+    models,
+    apiKey: env.OPENAI_API_KEY,
+    verifier:
+      verifier && verifier !== model.id
+        ? { ...model, id: verifier, name: verifier }
+        : null,
+    verifierKey: env.OPENAI_VERIFIER_API_KEY || env.OPENAI_API_KEY,
+  };
 }
 export type Provider = NonNullable<ReturnType<typeof configuredProvider>>;
 export async function reviewPhoto(
@@ -54,16 +65,19 @@ export async function reviewPhoto(
   image: string,
   kind: string,
   grade: number,
+  instructions?: string,
+  verify = false,
 ) {
   const match = /^data:image\/(jpeg|png);base64,([\w+/=]+)$/.exec(image);
   if (!match) throw new InputError("请选择清晰的照片。");
   const prompt =
-    kind === "essay"
+    instructions ??
+    (kind === "essay"
       ? "检查时间、地点、人物、事件和错别字。指出一处写得好的地方，提两个问题帮助孩子自己修改。禁止代写。"
-      : "按题号列出题干、读到的原答和判定。字迹不清、缺条件或图形题请标为待核对。只给简短复核依据。";
+      : "按题号列出题干、读到的原答和判定。字迹不清、缺条件或图形题请标为待核对。只给简短复核依据。");
   try {
     const result = await provider.models.complete(
-      provider.model,
+      verify && provider.verifier ? provider.verifier : provider.model,
       {
         messages: [
           {
@@ -84,9 +98,9 @@ export async function reviewPhoto(
         ],
       },
       {
-        apiKey: provider.apiKey,
+        apiKey: verify ? provider.verifierKey : provider.apiKey,
         signal: AbortSignal.timeout(60000),
-        maxTokens: 2500,
+        maxTokens: instructions ? 4096 : 2500,
       },
     );
     const draft = result.content

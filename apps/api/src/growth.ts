@@ -15,7 +15,7 @@ type Snapshot = {
 export type Attempt = {
   value: string;
   at: number;
-  help: boolean;
+  help: boolean | null;
   correct: boolean;
   correction?: { at: number; value: string };
 };
@@ -40,7 +40,7 @@ type Evidence = {
   index: number;
   at: number;
   correct: boolean;
-  help: boolean;
+  help: boolean | null;
   independent: boolean;
   corrected: boolean;
   reviewed: boolean;

@@ -1,6 +1,96 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./workbench.ts";
+import { reconcile } from "./paper.ts";
+
+test("双读冲突、模糊笔迹、参考答案错误均须人工核对", () => {
+  const q = {
+    number: "1",
+    stem: "3×4＝□",
+    value: "11",
+    answer: "12",
+    clear: true,
+  };
+  assert.equal(reconcile([q], [q])[0].status, "accept");
+  for (const other of [
+    [],
+    [{ ...q, value: "12" }],
+    [{ ...q, clear: false }],
+    [q, q],
+  ]) {
+    assert.equal(reconcile([q], other)[0].status, "pending");
+  }
+  const bad = { ...q, answer: "11" };
+  assert.equal(reconcile([bad], [bad])[0].status, "pending");
+});
+
+test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
+  const { post, close } = family();
+  t.after(close);
+  const state = async () => (await post("state", {})).json();
+  const child = (await state()).children[0].id;
+  const id = crypto.randomUUID();
+  const first = {
+    number: "1",
+    stem: "3×4＝□",
+    value: "11",
+    answer: "12",
+    unit: "cnm_p039",
+    reason: "",
+    status: "accept",
+  };
+  const second = {
+    ...first,
+    number: "2",
+    stem: "6×5＝□",
+    value: "30",
+    answer: "30",
+    status: "pending",
+  };
+  const save = {
+    child,
+    id,
+    version: 0,
+    publish: false,
+    image: "data:image/png;base64,YQ==",
+    rows: [first, second],
+  };
+  assert.equal((await post("archive", save)).status, 200);
+  assert.equal((await state()).tasks.length, 0);
+  assert.equal(
+    (await post("archive", { ...save, id: crypto.randomUUID() })).status,
+    409,
+  );
+  const archive = { ...save, version: 1, publish: true };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await post("archive", archive)).status, 200);
+  const page = await (await post("paper", { id, child })).json();
+  assert.equal(page.rows[0].archived, true);
+  assert.equal((await state()).papers[0].pending, 1);
+  const next = {
+    ...archive,
+    version: page.version,
+    rows: [first, { ...second, status: "accept" }],
+  };
+  assert.equal((await post("archive", next)).status, 200);
+  assert.equal((await post("archive", archive)).status, 409);
+  const parent = await state();
+  assert.equal(parent.tasks.length, 2);
+  assert.equal(parent.growth[0].pending, 1);
+  assert.deepEqual(parent.growth[0].days, []);
+  await post("switch", { child, pin: "321987" });
+  assert.equal((await post("paper", { id, child })).status, 403);
+  assert.equal((await post("archive", next)).status, 403);
+  assert.deepEqual((await state()).papers, []);
+  const task = parent.tasks.find(
+    (r: { progress: { correct: boolean }[] }) => !r.progress[0].correct,
+  );
+  assert.equal(
+    (await post("correct", { task: task.id, index: 0, value: "12" })).status,
+    200,
+  );
+  assert.equal((await state()).growth[0].corrected, 1);
+});
 
 function family() {
   const { app, close } = createApp(":memory:", null);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   BookOpen,
   Headphones,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   type Task,
+  type State,
   type Profile,
   type Action,
   labels,
@@ -23,7 +24,7 @@ import {
   needsCorrection,
 } from "./api";
 
-function speak(text: string) {
+function speak(text: string, ended?: () => void) {
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel();
   const voice = new SpeechSynthesisUtterance(
@@ -31,7 +32,70 @@ function speak(text: string) {
   );
   voice.lang = "zh-CN";
   voice.rate = 0.85;
+  if (ended) voice.onend = ended;
   speechSynthesis.speak(voice);
+}
+export function Chinese({
+  lessons,
+  dictation,
+  begin,
+}: {
+  lessons: State["chinese"];
+  dictation: boolean;
+  begin: (unit: string, type?: string) => void;
+}) {
+  const options = lessons.filter((u) =>
+    dictation ? u.words >= 3 : u.types.length,
+  );
+  const [id, pick] = useState(options[0]?.id);
+  const lesson = options.find((u) => u.id === id);
+  const [topic, choose] = useState("");
+  const current = lesson?.types.find((t) => t === topic) ?? lesson?.types[0];
+  return (
+    <div className="stack">
+      <h2>
+        {dictation ? <Headphones /> : <BookOpen />}
+        {dictation ? "生字听写" : "语文专项"}
+      </h2>
+      {lesson ? (
+        <>
+          <label>
+            本册课文
+            <select value={id} onChange={(e) => pick(e.target.value)}>
+              {options.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.section} · {u.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!dictation && (
+            <div className="row">
+              {lesson.types.map((t) => (
+                <button
+                  key={t}
+                  className="soft"
+                  aria-pressed={t === current}
+                  onClick={() => choose(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            className="primary"
+            onClick={() => begin(id, dictation ? undefined : current)}
+          >
+            <Play />
+            {dictation ? "开始听写" : "开始专项练习"}
+          </button>
+        </>
+      ) : (
+        <p>本册暂无可用内容。</p>
+      )}
+    </div>
+  );
 }
 function TenFrame({ ones: [left, right] }: { ones: [number, number] }) {
   const [choice, select] = useState("");
@@ -116,7 +180,33 @@ export function Study({
   const [reply, setReply] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  const [repeat, repeats] = useState(2);
+  const [gap, setGap] = useState(3);
+  const playback = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  function stop() {
+    playback.current++;
+    clearTimeout(timer.current);
+    window.speechSynthesis?.cancel();
+  }
+  useEffect(() => stop, [index, first?.at, first?.correction?.at]);
+  function play() {
+    stop();
+    if (!window.speechSynthesis) {
+      setError("这台设备无法朗读，请家长帮忙读题。");
+      return;
+    }
+    const current = playback.current;
+    let left = item.voice ? repeat : 1;
+    function read() {
+      if (current !== playback.current) return;
+      speak(item.voice || item.stem, () => {
+        if (--left > 0 && current === playback.current)
+          timer.current = window.setTimeout(read, gap * 1000);
+      });
+    }
+    read();
+  }
   function fill(next: string) {
     setValue(next);
     localStorage.setItem(key, next);
@@ -176,7 +266,7 @@ export function Study({
         <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
       )}
       <div className="row">
-        <button className="soft" onClick={() => speak(item.voice || item.stem)}>
+        <button className="soft" onClick={play}>
           <Volume2 />
           {item.voice ? "听一听" : "读题"}
         </button>
@@ -215,6 +305,42 @@ export function Study({
             </button>
           )}
       </div>
+      {item.voice && !done && (
+        <div className="grid grid-cols-2 gap-3">
+          <label>
+            每词朗读
+            <select
+              value={repeat}
+              onChange={(e) => {
+                stop();
+                repeats(+e.target.value);
+              }}
+            >
+              {[1, 2, 3].map((n) => (
+                <option key={n} value={n}>
+                  {n} 遍
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            朗读间隔
+            <select
+              value={gap}
+              onChange={(e) => {
+                stop();
+                setGap(+e.target.value);
+              }}
+            >
+              {[2, 3, 5, 8].map((n) => (
+                <option key={n} value={n}>
+                  {n} 秒
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {hint && !done && (
         <div className="tip line" role="status">
           <p>{hint.hint}</p>
@@ -400,7 +526,7 @@ export function ChildHome({
             ],
             ["dictation", "听写小助手", "听一听，写一写", Headphones, "purple"],
             ["oral", "口算热身", "练习本册计算", Calculator, "blue"],
-            ["challenge", "字词闯关", "选出正确的字和读音", Puzzle, "sage"],
+            ["challenge", "语文专项", "拼音、字词和阅读", Puzzle, "sage"],
           ] as const
         ).map(([kind, title, caption, Icon, color]) => (
           <button

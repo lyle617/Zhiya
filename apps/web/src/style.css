@@ -409,6 +409,44 @@ legend {
   box-shadow: none;
   margin: 0;
 }
+.dialog.paper-dialog {
+  width: min(1060px, 100%);
+  max-width: 100%;
+}
+.paper-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.paper-image {
+  position: relative;
+}
+.paper-image img {
+  width: 100%;
+}
+.paper-image button {
+  position: absolute;
+  min-height: 0;
+  border: 1px dashed var(--sage);
+  background: #2f7d5b0d;
+}
+.paper-image button[aria-pressed="true"] {
+  border: 2px solid var(--sage);
+  background: #2f7d5b24;
+}
+.paper-tabs {
+  max-height: 148px;
+  overflow: auto;
+}
+.paper-grid fieldset {
+  min-inline-size: 0;
+}
+@media (max-width: 760px) {
+  .paper-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 canvas {
   display: block;
   max-width: 100%;

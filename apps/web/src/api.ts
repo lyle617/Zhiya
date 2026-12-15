@@ -57,8 +57,22 @@ export type State = {
   children: Profile[];
   tasks: Task[];
   growth: Goal[];
+  papers: {
+    id: string;
+    child: string;
+    total: number;
+    pending: number;
+    created: number;
+  }[];
   today: string;
   courses: Course[];
+  chinese: {
+    id: string;
+    title: string;
+    section: string;
+    words: number;
+    types: string[];
+  }[];
   hasPin: boolean;
   ai: boolean;
   pack: string;
@@ -119,6 +133,7 @@ export const labels: Record<string, string> = {
   dictation: "生字听写",
   challenge: "互动闯关",
   revisit: "隔天复习",
+  paper: "拍照批改",
 };
 export const needsCorrection = (p?: Attempt) =>
   p?.correct === false && !p.correction;
