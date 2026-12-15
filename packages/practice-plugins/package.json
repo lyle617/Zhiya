@@ -1,0 +1,19 @@
+{
+  "name": "@zhiya/practice-plugins",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "pinyin-pro": "^3.29.5",
+    "@zhiya/shared": "workspace:*",
+    "@zhiya/math-sandbox": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}

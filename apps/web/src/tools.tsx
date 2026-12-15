@@ -96,11 +96,11 @@ export function PhotoTool({
     setError("");
     try {
       const result = await send("photo", {
-        kind,
+        kind: "essay",
         child: child.id,
         image: canvas.current!.toDataURL("image/jpeg", 0.84),
       });
-      setDraft(result.draft);
+      if ("draft" in result) setDraft(result.draft);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -181,11 +181,25 @@ export function PhotoTool({
           </button>
           <button
             className="primary screen"
-            onClick={() => {
+            disabled={busy}
+            onClick={async () => {
               const a = document.createElement("a");
               a.download = "知芽重练.png";
               a.href = canvas.current!.toDataURL();
               a.click();
+              setBusy(true);
+              setError("");
+              try {
+                await send("uploads", {
+                  childId: child.id,
+                  kind: "erased",
+                  image: a.href,
+                });
+              } catch {
+                setError("已下载，本机资料库保存失败。");
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             <Download />
@@ -220,7 +234,7 @@ export function PhotoTool({
               try {
                 await send("review", {
                   id,
-                  kind,
+                  kind: "essay",
                   child: child.id,
                   body: draft,
                 });

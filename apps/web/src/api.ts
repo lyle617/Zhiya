@@ -1,4 +1,5 @@
-import { hc } from "hono/client";
+import { gradeNames, type ChildProfile } from "@zhiya/shared";
+import { hc, type InferRequestType, type InferResponseType } from "hono/client";
 import type { AppType } from "../../api/src/workbench";
 import type { Attempt, Goal } from "../../api/src/growth";
 import type { Guide } from "../../api/src/coaching";
@@ -23,14 +24,7 @@ export type Course = {
   goal: string;
   count: number;
 };
-export type Profile = {
-  id: string;
-  name: string;
-  grade: number;
-  term: "上" | "下";
-  interests: string;
-  minutes: 10 | 15 | 20;
-};
+export type Profile = ChildProfile;
 export type Item = {
   guide?: Guide;
   canExample?: boolean;
@@ -57,6 +51,7 @@ export type State = {
   children: Profile[];
   tasks: Task[];
   growth: Goal[];
+  correctCount: number;
   papers: {
     id: string;
     child: string;
@@ -84,26 +79,75 @@ export type State = {
     created: number;
   }[];
 };
-export type Action = (endpoint: string, body: unknown) => Promise<any>;
-export async function send(path: string, body: unknown) {
-  const r = await fetch("/api/" + path, {
-    method: "POST",
-    headers: { "X-Zhiya": "1", "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await r.json();
-  if (!r.ok)
+type Endpoints = typeof client;
+type Path = {
+  [K in keyof Endpoints]: Endpoints[K] extends { $post: unknown } ? K : never;
+}[keyof Endpoints];
+type Post<K extends Path> = Endpoints[K]["$post"];
+export type Body<K extends Path> =
+  InferRequestType<Post<K>> extends { json: infer B } ? B : never;
+export type Endpoint = Exclude<Path, "state" | "speech">;
+export async function send<K extends Endpoint>(
+  path: K,
+  body: Body<K>,
+): Promise<InferResponseType<Post<K>, 200>> {
+  const call = client[path].$post as (arg: {
+    json: Body<K>;
+  }) => Promise<Response>;
+  const response = await call({ json: body });
+  const json = await response.json();
+  if (!response.ok)
     throw Error(
-      json.error && typeof json.error === "string"
-        ? json.error
-        : "请检查填写的内容。",
+      typeof json.error === "string" ? json.error : "请检查填写的内容。",
     );
   return json;
 }
-export async function fetchState(): Promise<State> {
-  const r = await client.state.$post();
+export type Action = typeof send;
+export async function fetchState(
+  selected: string,
+  full: boolean,
+): Promise<State> {
+  const r = await client.state.$post({
+    query: selected ? { childId: selected } : {},
+  });
   if (!r.ok) throw Error("读取家庭资料失败");
-  return (await r.json()) as State;
+  const state = await r.json();
+  if (state.locked) return state as State;
+  const { childId, role } = state;
+  const query = { childId };
+  const courses = await cache.fetchQuery({
+    queryKey: [
+      "catalog",
+      role,
+      childId,
+      state.children.find((p) => p.id === childId)?.grade,
+      state.children.find((p) => p.id === childId)?.term,
+    ],
+    staleTime: Infinity,
+    queryFn: async () => {
+      const result = await client.courses.$get({ query });
+      if (!result.ok) throw Error("加载课程失败");
+      return result.json();
+    },
+  });
+  const history = await cache.fetchQuery({
+    queryKey: ["receipts", role, childId, full],
+    staleTime: 60000,
+    queryFn: async () => {
+      const result = await client.history.$get({
+        query: { childId, view: full ? "full" : "recent" },
+      });
+      if (!result.ok) throw Error("读取回执失败");
+      return result.json();
+    },
+  });
+  const current = new Set(state.tasks.map((t) => t.id));
+  return {
+    ...state,
+    ...courses,
+    ...history,
+    tasks: [...state.tasks, ...history.tasks.filter((t) => !current.has(t.id))],
+  } as State;
 }
 export const useView = create<{
   page: string;
@@ -142,4 +186,4 @@ export const localDay = (at: number) =>
 export const completed = (task: Task) =>
   task.progress.length === task.items.length;
 export const gradeName = (p: Profile) =>
-  (p.grade === 1 ? "一" : "二") + "年级" + p.term + "册";
+  gradeNames[p.grade - 1] + "年级" + p.term + "册";

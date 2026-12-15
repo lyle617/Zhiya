@@ -1,4 +1,4 @@
-import { arithmetic } from "../../../practice/arithmetic.mjs";
+import { arithmetic } from "@zhiya/math-sandbox";
 import { InputError } from "../../../practice/engine.mjs";
 import type { Provider } from "./provider.ts";
 

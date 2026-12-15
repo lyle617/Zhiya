@@ -1,0 +1,114 @@
+import { Hono } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import type { Env } from "../middleware/auth.ts";
+import { courses, units, dateKey, type Services } from "../context.ts";
+import { InputError } from "../../../../practice/engine.mjs";
+import { answerInput } from "@zhiya/shared";
+import { exampleFor } from "../coaching.ts";
+import { fingerprint, grade } from "../questions.ts";
+import { dayOf, evaluateGrowth, type Attempt } from "../growth.ts";
+import { dailyLimit } from "@zhiya/fsrs-engine";
+import { usedToday } from "../db/reviews.ts";
+import { saveProgress } from "../db/task-history.ts";
+export function growth({
+  db,
+  getTask,
+  tasks,
+  canShowExample,
+  transaction,
+}: Services) {
+  return new Hono<Env>()
+    .post("/api/correct", zValidator("json", answerInput), (c) => {
+      const { task, index, value } = c.req.valid("json");
+      const row = getTask(task);
+      if (!row || row.child !== c.get("child"))
+        return c.json({ error: "仅当前孩子可订正" }, 403);
+      const progress: Attempt[] = JSON.parse(row.progress);
+      const first = progress[index];
+      if (!first || first.correct)
+        return c.json({ error: "这道题无需订正" }, 409);
+      if (first.correction) {
+        if (first.correction.value !== value)
+          return c.json({ error: "已经订正，请刷新进度" }, 409);
+        return c.json({ correct: true });
+      }
+      const item = JSON.parse(row.items)[index];
+      if (item.options && !item.options.includes(value))
+        throw new InputError("请选择一个选项");
+      if (!grade(item, value)) {
+        if (exampleFor(item) && !canShowExample(task, index, item)) {
+          const insert = db.prepare(
+            "INSERT OR IGNORE INTO retries VALUES(?,?,?)",
+          );
+          for (const attempt of [first.value, value]) {
+            const number = attempt.normalize("NFKC").trim();
+            if (
+              /^\d{1,5}$/.test(number) &&
+              Number(number) !== Number(item.answer)
+            )
+              insert.run(task, index, fingerprint(String(Number(number))));
+          }
+        }
+        return c.json({ correct: false });
+      }
+      first.correction = { value, at: Date.now() };
+      transaction(() => saveProgress(db, row, progress, index));
+      return c.json({ correct: true });
+    })
+    .post(
+      "/api/revisit",
+      zValidator(
+        "json",
+        z.object({
+          unit: z.string().min(1).max(100),
+          dictation: z.boolean().default(false),
+        }),
+      ),
+      (c) => {
+        const child = c.get("child");
+        if (!child) return c.json({ error: "请先进入孩子端" }, 403);
+        const { unit, dictation } = c.req.valid("json");
+        const profile = db
+          .prepare("SELECT grade,term,policy_json FROM children WHERE id=?")
+          .get(child);
+        const list = tasks(child);
+        const target = evaluateGrowth(
+          list,
+          courses,
+          Date.now(),
+          JSON.parse(String(profile?.policy_json)).examMode === true,
+        ).find(
+          ({ goal }) => goal.unit === unit && goal.dictation === dictation,
+        );
+        if (
+          !target ||
+          target.goal.grade !== profile?.grade ||
+          target.goal.term !== profile?.term
+        )
+          throw new InputError("请选当前册次的课程。");
+        const { goal, next } = target;
+        if (!goal.dueNow) return c.json({ error: "还没到复习时间" }, 409);
+        if (goal.active) return c.json({ id: goal.active });
+        if (!next) throw new InputError("这一课暂时没有新题了。");
+        const today = dateKey();
+        if (
+          usedToday(db, child, Date.now()) >= dailyLimit(Number(profile.grade))
+        )
+          throw new InputError("今天的复习题已安排满了，明天再来吧。");
+        const id = randomUUID();
+        db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+          id,
+          child,
+          today,
+          "revisit",
+          goal.title,
+          JSON.stringify([next]),
+          "[]",
+          Date.now(),
+        );
+        return c.json({ id });
+      },
+    );
+}

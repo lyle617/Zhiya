@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { grades, gradeNames, gradeTrack } from "@zhiya/shared";
+import type { Body } from "./api";
 import {
   Camera,
   Check,
@@ -41,7 +43,7 @@ export function Settings({
   save,
 }: {
   profile?: Profile;
-  save: (p: Partial<Profile>) => void;
+  save: (p: Body<"profile">) => void;
 }) {
   const [name, setName] = useState(profile?.name || "");
   const [grade, setGrade] = useState(profile?.grade || 2);
@@ -70,8 +72,11 @@ export function Settings({
         <label>
           年级
           <select value={grade} onChange={(e) => setGrade(+e.target.value)}>
-            <option value="1">一年级</option>
-            <option value="2">二年级</option>
+            {grades.map((n) => (
+              <option key={n} value={n}>
+                {gradeNames[n - 1]}年级 · {gradeTrack(n)}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -144,7 +149,7 @@ export function LessonForm({
   state: State;
   send: Action;
   finish: (s: string) => void;
-  kind: string;
+  kind: Body<"plan">["items"][number]["kind"];
   initial?: Course;
   original?: string;
   source?: { task: string; index: number; first: Task["progress"][number] };
@@ -152,7 +157,9 @@ export function LessonForm({
   const list = arrange(state, child);
   const [subject, setSubject] = useState(initial?.subject || "数学");
   const [id, setId] = useState(initial?.id || "");
-  const [mode, setMode] = useState(source && state.ai ? "ai" : "bank");
+  const [mode, setMode] = useState<"ai" | "bank">(
+    source && state.ai ? "ai" : "bank",
+  );
   const [analyzing, setAnalyzing] = useState(false);
   const [suggestion, suggest] = useState<{ cause: string; question: string }>();
   const [scene, setScene] = useState(kind);
@@ -251,7 +258,7 @@ export function LessonForm({
         <select
           disabled={!!source}
           value={scene}
-          onChange={(e) => setScene(e.target.value)}
+          onChange={(e) => setScene(e.target.value as typeof scene)}
         >
           {["sync", "mistake", "transfer", "weak", "unit", "print"].map((k) => (
             <option key={k} value={k}>
@@ -338,7 +345,7 @@ export function LessonForm({
         </>
       )}
       <div className="grid grid-cols-2 gap-2">
-        {["bank", "ai"].map((m) => (
+        {(["bank", "ai"] as const).map((m) => (
           <button
             key={m}
             type="button"
@@ -381,23 +388,25 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
       !r.correct && !r.correction && courses.some((u) => u.id === r.item.unit),
   );
   const missed = courses.find((u) => u.id === wrong?.item.unit);
-  const choices = [
-    { kind: "oral", course: math, min: 3, icon: Calculator, color: "blue" },
-    {
-      kind: chinese ? "dictation" : "sync",
-      course: chinese || practice,
-      min: 4,
-      icon: Headphones,
-      color: "purple",
-    },
-    {
-      kind: missed ? "mistake" : "challenge",
-      course: missed || practice,
-      min: 5,
-      icon: BookOpenCheck,
-      color: "sage",
-    },
-  ].filter((item) => item.course);
+  const choices = (
+    [
+      { kind: "oral", course: math, min: 3, icon: Calculator, color: "blue" },
+      {
+        kind: chinese ? "dictation" : "sync",
+        course: chinese || practice,
+        min: 4,
+        icon: Headphones,
+        color: "purple",
+      },
+      {
+        kind: missed ? "mistake" : "challenge",
+        course: missed || practice,
+        min: 5,
+        icon: BookOpenCheck,
+        color: "sage",
+      },
+    ] as const
+  ).filter((item) => item.course);
   const [picked, setPicked] = useState<string[]>(
     choices.slice(0, 2).map((c) => c.kind),
   );
@@ -414,7 +423,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
         kind: c.kind,
         unit: c.course!.id,
         count: 3,
-        mode: "bank",
+        mode: "bank" as const,
         original: c.kind === "mistake" ? wrong?.item.stem : undefined,
       }));
       await send("plan", { child: child.id, key, items });

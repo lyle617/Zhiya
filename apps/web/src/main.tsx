@@ -24,6 +24,8 @@ import {
   gradeName,
   needsCorrection,
   type State,
+  type Body,
+  type Endpoint,
   type Task,
 } from "./api";
 import { Parent, Settings, LessonForm, arrange } from "./parent";
@@ -96,15 +98,28 @@ function Pin({
     </form>
   );
 }
+function clearRoleCache() {
+  cache.removeQueries({ type: "inactive", queryKey: ["family"] });
+  cache.removeQueries({ queryKey: ["receipts"] });
+  cache.removeQueries({ queryKey: ["catalog"] });
+}
 function App() {
+  const selected = useView((v) => v.profile);
+  const full = useView(
+    (v) =>
+      v.page === "growth" ||
+      v.page === "mistake" ||
+      v.page.startsWith("correct:"),
+  );
   const { data, isError } = useQuery({
-    queryKey: ["family"],
-    queryFn: fetchState,
+    queryKey: ["family", selected, full],
+    queryFn: () => fetchState(selected, full),
     refetchInterval: 8000,
   });
   const { navigate } = useView();
   async function unlock(pin: string) {
     await send("unlock", { pin });
+    clearRoleCache();
     navigate("home");
     await cache.invalidateQueries({ queryKey: ["family"] });
   }
@@ -130,7 +145,7 @@ function Workspace({
   const tasks = state.tasks.filter((t) => t.child === child.id);
   const papers = (state.papers ?? []).filter((p) => p.child === child.id);
   const goals = (state.growth ?? []).filter((g) => g.child === child.id);
-  function start(kind: string, unit?: string, type?: string) {
+  function start(kind: Body<"self">["kind"], unit?: string, type?: string) {
     action("self", { kind, unit, type })
       .then((r) => navigate("task:" + r.id))
       .catch(fail);
@@ -169,8 +184,11 @@ function Workspace({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, []);
-  async function action(path: string, body: unknown) {
+  async function action<K extends Endpoint>(path: K, body: Body<K>) {
     const r = await send(path, body);
+    if (path === "switch") clearRoleCache();
+    if (path !== "diagnose" && path !== "photo")
+      await cache.invalidateQueries({ queryKey: ["receipts"] });
     if (path !== "diagnose" && path !== "photo")
       await cache.invalidateQueries({ queryKey: ["family"] });
     return r;
@@ -234,7 +252,7 @@ function Workspace({
         initial={selected}
         original={source?.item.stem ?? missed?.stem}
         source={source}
-        kind={type === "retry" || source ? "mistake" : type}
+        kind={type === "sync" || type === "print" ? type : "mistake"}
       />
     );
   if (type === "photo")
@@ -403,6 +421,7 @@ function Workspace({
             </section>
           ) : (
             <ChildHome
+              correctCount={state.correctCount}
               child={child}
               tasks={tasks}
               today={state.today}
@@ -420,7 +439,7 @@ function Workspace({
                   ? navigate(kind)
                   : ["dictation", "challenge"].includes(kind)
                     ? open(kind)
-                    : start(kind)
+                    : start("oral")
               }
             />
           )
@@ -581,7 +600,11 @@ function Workspace({
               dictation={type === "dictation"}
               begin={(unit, topic) => {
                 open("");
-                start(type, unit, topic);
+                start(
+                  type === "dictation" ? "dictation" : "challenge",
+                  unit,
+                  topic,
+                );
               }}
             />
           </div>

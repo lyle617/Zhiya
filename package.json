@@ -4,10 +4,10 @@
   "private": true,
   "packageManager": "pnpm@8.13.1",
   "engines": {
-    "node": ">=22.19.0"
+    "node": "26.x"
   },
   "scripts": {
-    "workbench:build": "pnpm --filter @zhiya/web build",
+    "workbench:build": "pnpm --filter @zhiya/api build && pnpm --filter @zhiya/web build",
     "workbench:test": "pnpm --filter @zhiya/api test",
     "workbench:check": "pnpm -r --workspace-concurrency=1 check",
     "workbench": "node tools/init.mjs && pnpm --filter @zhiya/api start",

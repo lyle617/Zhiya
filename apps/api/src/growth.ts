@@ -4,7 +4,7 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Shanghai",
 });
 export const dayOf = (at: number) => dateFormat.format(at);
-const later = (at: number, days: number) => dayOf(at + days * 86400000);
+import { schedule, Rating, type Card } from "@zhiya/fsrs-engine";
 type Snapshot = {
   id: string;
   child: string;
@@ -71,7 +71,12 @@ function identity(item: Item) {
   return fingerprint(item.voice || item.stem);
 }
 
-function evaluate(group: Group, unit: Unit | undefined, today: string) {
+function evaluate(
+  group: Group,
+  unit: Unit | undefined,
+  today: string,
+  examMode: boolean,
+) {
   const { events, child, dictation, active } = group;
   const days = new Set<string>();
   const seen = new Set<string>();
@@ -79,7 +84,12 @@ function evaluate(group: Group, unit: Unit | undefined, today: string) {
   let pending = 0,
     corrected = 0;
   let due: string | null = null;
-  let stage = 0;
+  let card: Card | undefined;
+  function applyReview(at: number, rating: 1 | 2 | 3 | 4) {
+    card = schedule(card, at, rating, examMode).card;
+    due = dayOf(+card.due);
+    return due;
+  }
   let reviewed = false;
   let correctedAt = 0;
   events.sort((a, b) => a.attempt.at - b.attempt.at);
@@ -107,24 +117,19 @@ function evaluate(group: Group, unit: Unit | undefined, today: string) {
         corrected++;
         correctedAt = Math.max(correctedAt, correction.at);
       } else pending++;
-      stage = 0;
-      due = later(Math.max(at, correctedAt), 1);
+      due = applyReview(Math.max(at, correctedAt), Rating.Again);
       continue;
     }
     if (help) {
-      stage = 0;
-      due = later(Math.max(at, correctedAt), 1);
+      due = applyReview(Math.max(at, correctedAt), Rating.Hard);
       continue;
     }
     if (!independent) continue;
     days.add(day);
     if (pending || at < correctedAt) continue;
-    // 订正后依次间隔 1、2、4 天。逾期从实际作答日继续，同日只推进一次。
-    if (!due && stage === 0) due = later(at, 1);
-    else if (due && day >= due) {
-      reviewed = true;
-      stage++;
-      due = stage < 3 ? later(at, stage === 1 ? 2 : 4) : null;
+    if (!due || day >= due) {
+      if (due) reviewed = true;
+      due = applyReview(at, Rating.Good);
     }
   }
   if (reviewed) {
@@ -165,6 +170,7 @@ export function evaluateGrowth(
   rows: Snapshot[],
   courses: Unit[],
   now = Date.now(),
+  examMode = false,
 ) {
   const today = dayOf(now);
   const units = new Map(courses.map((c) => [c.id, c]));
@@ -199,11 +205,16 @@ export function evaluateGrowth(
   }
   return [...groups.values()]
     .filter((g) => g.events.length)
-    .map((g) => evaluate(g, units.get(g.unit), today))
+    .map((g) => evaluate(g, units.get(g.unit), today, examMode))
     .sort((a, b) => b.goal.evidence.at(-1)!.at - a.goal.evidence.at(-1)!.at);
 }
 
-export function summarize(rows: Snapshot[], courses: Unit[], now = Date.now()) {
-  return evaluateGrowth(rows, courses, now).map(({ goal }) => goal);
+export function summarize(
+  rows: Snapshot[],
+  courses: Unit[],
+  now = Date.now(),
+  examMode = false,
+) {
+  return evaluateGrowth(rows, courses, now, examMode).map(({ goal }) => goal);
 }
 export type Goal = ReturnType<typeof summarize>[number];

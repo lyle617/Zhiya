@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import {arithmetic} from './arithmetic.mjs'
+import {arithmetic} from '../packages/math-sandbox/src/index.ts'
 import {DatabaseSync} from 'node:sqlite'
 import {dataRoot,fingerprint} from './resources.mjs'
 import {lessons} from './math.mjs'

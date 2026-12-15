@@ -1,0 +1,112 @@
+import { z } from "zod";
+export const grades = [1, 2, 3, 4, 5, 6] as const;
+export const gradeNames = ["一", "二", "三", "四", "五", "六"] as const;
+export const gradeTrack = (grade: number) =>
+  grade <= 3 ? "低龄轨" : "中高龄轨";
+export const errorCodes = {
+  unauthorized: "AUTH_REQUIRED",
+  forbidden: "FORBIDDEN",
+  conflict: "CONFLICT",
+  invalid: "INVALID_INPUT",
+  missing: "NOT_FOUND",
+} as const;
+export const lifecycle = z.enum(["red_bud", "yellow_bud", "green_leaf"]);
+export const versions = z.record(z.string(), z.string().max(50));
+export const policy = z
+  .object({
+    examMode: z.boolean().optional(),
+    autoFeedback: z.boolean().optional(),
+  })
+  .catchall(z.union([z.boolean(), z.number(), z.string()]));
+export const profile = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(12),
+  grade: z.number().int().min(1).max(6),
+  term: z.enum(["上", "下"]),
+  minutes: z.union([z.literal(10), z.literal(15), z.literal(20)]),
+  interests: z.string().trim().max(60),
+  textbookVersions: versions.optional(),
+  policy: policy.optional(),
+});
+export const ChildProfile = profile.extend({
+  id: z.string().uuid(),
+  textbookVersions: versions,
+  policy,
+});
+export type ChildProfile = z.infer<typeof ChildProfile>;
+export const Box2D = z
+  .tuple([z.number(), z.number(), z.number(), z.number()])
+  .refine(
+    ([x, y, w, h]) =>
+      x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 100 && y + h <= 100,
+  );
+export type Box2D = z.infer<typeof Box2D>;
+export const GradingItem = z.object({
+  number: z.string(),
+  stem: z.string(),
+  value: z.string(),
+  answer: z.string(),
+  box: Box2D.optional(),
+  unit: z.string(),
+  status: z.enum(["pending", "accept", "ignore"]),
+  reason: z.string(),
+  archived: z.boolean(),
+});
+export type GradingItem = z.infer<typeof GradingItem>;
+export const MistakeRecord = z.object({
+  childId: z.string(),
+  pluginType: z.string(),
+  drillPayload: z.record(z.string(), z.unknown()),
+  lifecycleState: lifecycle,
+  errorTag: z.string(),
+  answer: z.string(),
+});
+export type MistakeRecord = z.infer<typeof MistakeRecord>;
+export const CompactStudentProfile = z.object({
+  childId: z.string(),
+  summary: z.string(),
+  strengths: z.array(z.string()),
+  weaknesses: z.array(z.string()),
+  updatedAt: z.number(),
+});
+export type CompactStudentProfile = z.infer<typeof CompactStudentProfile>;
+export const PracticePluginMeta = z.object({
+  type: z.string(),
+  subject: z.enum(["语文", "数学", "英语"]),
+  gradeRange: z.tuple([z.number(), z.number()]),
+  supportedSkins: z.array(z.string()),
+});
+export type PracticePluginMeta = z.infer<typeof PracticePluginMeta>;
+export const spec = z.object({
+  unit: z.string().max(100),
+  count: z.number().int().min(3).max(6),
+  mode: z.enum(["bank", "ai"]),
+  kind: z.enum([
+    "sync",
+    "mistake",
+    "transfer",
+    "weak",
+    "unit",
+    "print",
+    "oral",
+    "dictation",
+    "challenge",
+  ]),
+  original: z.string().max(300).optional(),
+  cause: z.string().max(300).optional(),
+});
+export const plan = z.object({
+  child: z.string().uuid(),
+  key: z.string().uuid(),
+  items: z.array(spec).min(1).max(4),
+});
+export const questionRef = z.object({
+  task: z.string().uuid(),
+  index: z.number().int().nonnegative(),
+});
+export const answerInput = z.object({
+  task: z.string().uuid(),
+  index: z.number().int().nonnegative(),
+  value: z.string().trim().min(1).max(80),
+});
+export const pin = z.string().regex(/^\d{6}$/);

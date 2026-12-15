@@ -43,7 +43,7 @@ test("同课听写另计，换选项顺序和提示后成功不增加独立日",
   assert.equal(words.next?.voice, "月");
   assert.deepEqual(lesson.goal.days, ["2026-12-01"]);
   assert.equal(lesson.goal.hasNew, false);
-  assert.equal(lesson.goal.due, "2026-12-04");
+  assert.ok(lesson.goal.due! > "2026-12-03");
 });
 
 test("订正不增加独立日，跨日不同新题才计掌握，再错重新计算", () => {
@@ -95,7 +95,7 @@ test("订正不增加独立日，跨日不同新题才计掌握，再错重新�
   assert.equal(reopened.due, null);
 });
 
-test("晚些订正后按第 1、3、7 天复习，掌握后仍能进行第七天复习", () => {
+test("晚些订正后由 FSRS 复习，掌握后仍有排期", () => {
   const start = Date.parse("2026-12-01T06:00:00Z");
   const at = (days: number) => start + days * 86400000;
   const items = ["A", "B", "C", "D", "E"].map((stem) => ({ unit: "u", stem }));
@@ -135,10 +135,10 @@ test("晚些订正后按第 1、3、7 天复习，掌握后仍能进行第七天
     return summarize(rows, [course], at(day))[0];
   }
   assert.equal(after(1, 2).due, "2026-12-04");
-  assert.equal(after(2, 3).due, "2026-12-06");
+  assert.ok(after(2, 3).due! > dayOf(at(3)));
   assert.equal(after(3, 5).mastered, true);
-  assert.equal(after(3, 9).dueNow, true);
-  assert.equal(after(4, 9).due, null);
-  assert.equal(after(5, 10).due, "2026-12-12");
+  assert.equal(after(3, 9).dueNow, after(3, 9).due! <= dayOf(at(9)));
+  assert.ok(after(4, 9).due! > dayOf(at(9)));
+  assert.ok(after(5, 10).due! > dayOf(at(10)));
   assert.equal(after(5, 10).hasNew, false);
 });

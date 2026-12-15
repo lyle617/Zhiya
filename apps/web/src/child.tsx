@@ -18,6 +18,7 @@ import {
 import {
   type Task,
   type State,
+  client,
   type Profile,
   type Action,
   labels,
@@ -241,12 +242,10 @@ export function Study({
       });
     }
     try {
-      const response = await fetch("/api/speech", {
-        method: "POST",
-        signal,
-        headers: { "X-Zhiya": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({ task: task.id, index, kind }),
-      });
+      const response = await client.speech.$post(
+        { json: { task: task.id, index, kind } },
+        { init: { signal } },
+      );
       if (
         response.status === 200 &&
         response.headers.get("Content-Type")?.startsWith("audio/")
@@ -279,7 +278,7 @@ export function Study({
         index,
         value,
       });
-      if (correcting && !answer.correct) {
+      if ("correct" in answer && !answer.correct) {
         setError("再想一想，换个答案试试。");
         return;
       }
@@ -506,6 +505,7 @@ export function Study({
 }
 
 export function ChildHome({
+  correctCount,
   child,
   tasks,
   today,
@@ -522,6 +522,7 @@ export function ChildHome({
   elapsed: number;
   start: (s: string) => void;
   pending: number;
+  correctCount: number;
   due: number;
 }) {
   const visible = tasks.filter((t) => t.day === today || !completed(t));
@@ -539,8 +540,7 @@ export function ChildHome({
         </div>
         <span className="pill amber">
           <Star />
-          答对{" "}
-          {tasks.flatMap((t) => t.progress).filter((a) => a.correct).length} 题
+          答对 {correctCount} 题
         </span>
       </div>
       <div className="sheet stack">

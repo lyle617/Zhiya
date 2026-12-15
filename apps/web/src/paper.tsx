@@ -1,7 +1,13 @@
 import { useState, useEffect } from "react";
 import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
 import type { PaperLine } from "../../api/src/paper";
-import { send as request, type Action, type Profile, type Course } from "./api";
+import {
+  client,
+  send as request,
+  type Action,
+  type Profile,
+  type Course,
+} from "./api";
 
 export async function openImage(file: File, node: HTMLCanvasElement) {
   const photo = await createImageBitmap(file);
@@ -49,8 +55,18 @@ export function Paper({
   useEffect(() => {
     if (!page) return;
     request("paper", { id: page, child: child.id })
-      .then((p) => {
-        show(p.image);
+      .then(async (p) => {
+        if (p.image) show(p.image);
+        else {
+          const r = await client.uploads[":childId"][":file"].$get({
+            param: { childId: child.id, file: p.file },
+          });
+          if (!r.ok) throw Error("原图读取失败");
+          const blob = await r.blob();
+          const reader = new FileReader();
+          reader.onload = () => show(String(reader.result));
+          reader.readAsDataURL(blob);
+        }
         setVersion(p.version);
         setRows(p.rows);
         select(
@@ -107,7 +123,8 @@ export function Paper({
         kind: "photo",
         image,
       });
-      setRows(res.rows.map((r: PaperLine) => ({ ...r, unit })));
+      if ("rows" in res)
+        setRows(res.rows.map((r: PaperLine) => ({ ...r, unit })));
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -118,7 +135,30 @@ export function Paper({
     wait(true);
     fail("");
     try {
+      const crops: (string | null)[] = rows.map(() => null);
+      if (rows.some((r) => r.box && !r.archived)) {
+        const original = new Image();
+        original.src = image;
+        await original.decode();
+        const canvas = document.createElement("canvas");
+        for (const [i, row] of rows.entries()) {
+          if (!row.box || row.archived) continue;
+          const [x, y, w, h] = row.box;
+          const sx = original.naturalWidth / 100,
+            sy = original.naturalHeight / 100;
+          canvas.width = Math.max(1, Math.round(w * sx));
+          canvas.height = Math.max(1, Math.round(h * sy));
+          canvas.getContext("2d")!.drawImage(original, -x * sx, -y * sy);
+          const result = await request("uploads", {
+            childId: child.id,
+            kind: "crop",
+            image: canvas.toDataURL("image/jpeg", 0.9),
+          });
+          crops[i] = result.file;
+        }
+      }
       await send("archive", {
+        crops,
         id,
         version,
         child: child.id,

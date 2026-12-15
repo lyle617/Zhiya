@@ -1,14 +1,10 @@
 import { z } from "zod";
-import { arithmetic, fingerprint } from "../../../practice/bank.mjs";
-import { InputError, grade } from "../../../practice/engine.mjs";
+import { fingerprint, grade } from "./questions.ts";
+import { arithmetic, verify, normalize } from "@zhiya/math-sandbox";
+import { Box2D as box } from "@zhiya/shared";
+import { InputError } from "../../../practice/engine.mjs";
 import { reviewPhoto, type Provider } from "./provider.ts";
 
-const box = z
-  .tuple([z.number(), z.number(), z.number(), z.number()])
-  .refine(
-    ([x, y, w, h]) =>
-      x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 100 && y + h <= 100,
-  );
 const reading = z.object({
   number: z.coerce.string().trim().min(1).max(20),
   stem: z.string().trim().max(300),
@@ -33,6 +29,15 @@ export const paperInput = z.object({
     .max(6000000)
     .optional(),
   rows: z.array(line).min(1).max(80),
+  crops: z
+    .array(
+      z
+        .string()
+        .regex(/^crop-[a-f0-9]{64}\.jpeg$/)
+        .nullable(),
+    )
+    .max(80)
+    .optional(),
   publish: z.boolean(),
 });
 export type PaperLine = z.infer<typeof line>;
@@ -126,8 +131,10 @@ export function paperAttempt(row: PaperLine, at: number) {
     throw new InputError(
       "请补全第 " + row.number + " 题的题干、原答、答案和课次。",
     );
-  const calc = arithmetic(row.stem);
-  if (calc && !grade(row, String(calc.value)))
+  const math =
+    /^[0-9.()+*/-]+$/.test(normalize(row.stem)) &&
+    /[+*/-]/.test(normalize(row.stem));
+  if (math && !verify(row.stem, row.answer).correct)
     throw new InputError(
       "第 " + row.number + " 题参考答案与算式不符，请重新核对。",
     );
