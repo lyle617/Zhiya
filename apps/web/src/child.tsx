@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Lightbulb,
   Volume2,
+  Square,
+  LoaderCircle,
   ChevronRight,
   ArrowLeft,
   Play,
@@ -24,17 +26,6 @@ import {
   needsCorrection,
 } from "./api";
 
-function speak(text: string, ended?: () => void) {
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const voice = new SpeechSynthesisUtterance(
-    text.replaceAll("×", "乘").replaceAll("÷", "除以").replaceAll("□", "多少"),
-  );
-  voice.lang = "zh-CN";
-  voice.rate = 0.85;
-  if (ended) voice.onend = ended;
-  speechSynthesis.speak(voice);
-}
 export function Chinese({
   lessons,
   dictation,
@@ -182,29 +173,96 @@ export function Study({
   const [error, setError] = useState("");
   const [repeat, repeats] = useState(2);
   const [gap, setGap] = useState(3);
-  const playback = useRef(0);
-  const timer = useRef<number | undefined>(undefined);
+  const playback = useRef<AbortController | null>(null);
+  const [speaking, setSpeaking] = useState<"read" | "hint" | null>(null);
+  const [loading, setLoading] = useState(false);
   function stop() {
-    playback.current++;
-    clearTimeout(timer.current);
-    window.speechSynthesis?.cancel();
+    playback.current?.abort();
+    playback.current = null;
+    setSpeaking(null);
+    setLoading(false);
   }
   useEffect(() => stop, [index, first?.at, first?.correction?.at]);
-  function play() {
+  async function play(kind: "read" | "hint") {
     stop();
-    if (!window.speechSynthesis) {
-      setError("这台设备无法朗读，请家长帮忙读题。");
-      return;
+    if (speaking === kind) return;
+    const controller = new AbortController();
+    playback.current = controller;
+    const { signal } = controller;
+    setSpeaking(kind);
+    setLoading(true);
+    setError("");
+    let left = kind === "read" && item.voice ? repeat : 1;
+    let timer: number | undefined;
+    let audio: HTMLAudioElement | undefined;
+    let url: string | undefined;
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        audio?.pause();
+        if (url) URL.revokeObjectURL(url);
+        window.speechSynthesis?.cancel();
+      },
+      { once: true },
+    );
+    function ended() {
+      if (signal.aborted) return;
+      if (--left > 0) timer = window.setTimeout(read, gap * 1000);
+      else stop();
     }
-    const current = playback.current;
-    let left = item.voice ? repeat : 1;
+    function failed() {
+      if (signal.aborted) return;
+      stop();
+      setError("暂时无法朗读，请再试一次。");
+    }
+    function local() {
+      if (signal.aborted) return;
+      if (!window.speechSynthesis) return failed();
+      const text = kind === "hint" ? hint!.hint : item.voice || item.stem;
+      const voice = new SpeechSynthesisUtterance(
+        text
+          .replaceAll("×", "乘以")
+          .replaceAll("÷", "除以")
+          .replaceAll("□", "多少"),
+      );
+      voice.lang = "zh-CN";
+      voice.rate = 0.85;
+      voice.onend = ended;
+      voice.onerror = failed;
+      speechSynthesis.speak(voice);
+    }
     function read() {
-      if (current !== playback.current) return;
-      speak(item.voice || item.stem, () => {
-        if (--left > 0 && current === playback.current)
-          timer.current = window.setTimeout(read, gap * 1000);
+      if (signal.aborted) return;
+      if (!audio) return local();
+      audio.play().catch(() => {
+        audio = undefined;
+        local();
       });
     }
+    try {
+      const response = await fetch("/api/speech", {
+        method: "POST",
+        signal,
+        headers: { "X-Zhiya": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ task: task.id, index, kind }),
+      });
+      if (
+        response.status === 200 &&
+        response.headers.get("Content-Type")?.startsWith("audio/")
+      ) {
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        audio = new Audio(url);
+        audio.onended = ended;
+      } else if (response.status >= 400 && response.status < 500)
+        return failed();
+    } catch {
+      if (signal.aborted) return;
+    }
+    if (signal.aborted) return;
+    setLoading(false);
     read();
   }
   function fill(next: string) {
@@ -213,6 +271,7 @@ export function Study({
   }
   async function submit() {
     if (busy || asking || !value.trim()) return;
+    stop();
     setBusy(true);
     try {
       const answer = await send(correcting ? "correct" : "answer", {
@@ -266,9 +325,17 @@ export function Study({
         <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
       )}
       <div className="row">
-        <button className="soft" onClick={play}>
-          <Volume2 />
-          {item.voice ? "听一听" : "读题"}
+        <button className="soft" onClick={() => play("read")}>
+          {speaking === "read" ? (
+            loading ? (
+              <LoaderCircle className="animate-spin" />
+            ) : (
+              <Square />
+            )
+          ) : (
+            <Volume2 />
+          )}
+          {speaking === "read" ? "停止朗读" : item.voice ? "听一听" : "读题"}
         </button>
         {!done &&
           !item.voice &&
@@ -346,10 +413,18 @@ export function Study({
           <p>{hint.hint}</p>
           <button
             className="soft"
-            aria-label="读提示"
-            onClick={() => speak(hint.hint)}
+            aria-label={speaking === "hint" ? "停止读提示" : "读提示"}
+            onClick={() => play("hint")}
           >
-            <Volume2 />
+            {speaking === "hint" ? (
+              loading ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Square />
+              )
+            ) : (
+              <Volume2 />
+            )}
           </button>
         </div>
       )}

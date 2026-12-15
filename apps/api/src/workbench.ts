@@ -21,6 +21,7 @@ import {
   InputError,
 } from "../../../practice/engine.mjs";
 import { reviewPhoto, type Provider } from "./provider.ts";
+import type { Speech } from "./speech.ts";
 import {
   paperInput,
   paperAttempt,
@@ -113,7 +114,11 @@ type TaskRow = {
 type Session = { child: string | null; expires: number };
 type Env = { Variables: { child: string | null; token: string } };
 
-export function createApp(filename: string, provider: Provider | null) {
+export function createApp(
+  filename: string,
+  provider: Provider | null,
+  speech: Speech | null = null,
+) {
   const db = new DatabaseSync(filename);
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;",
@@ -191,7 +196,16 @@ export function createApp(filename: string, provider: Provider | null) {
     const allowed =
       s.child === "locked"
         ? ["state", "unlock"]
-        : ["state", "answer", "correct", "revisit", "unlock", "hint", "self"];
+        : [
+            "state",
+            "answer",
+            "correct",
+            "revisit",
+            "unlock",
+            "hint",
+            "self",
+            "speech",
+          ];
     if (s.child && !allowed.includes(c.req.path.slice(5)))
       return c.json({ error: "请先解锁家长端" }, 403);
     await next();
@@ -704,6 +718,42 @@ export function createApp(filename: string, provider: Provider | null) {
           .run(c.req.valid("json").task);
         if (!result.changes) throw new InputError("孩子已经开始，请刷新查看。");
         return c.json({ ok: true });
+      },
+    )
+    .post(
+      "/api/speech",
+      zValidator(
+        "json",
+        questionRef.extend({ kind: z.enum(["read", "hint"]) }).strict(),
+      ),
+      async (c) => {
+        const { task, index, kind } = c.req.valid("json");
+        const child = c.get("child");
+        const row = getTask(task);
+        if (
+          !child ||
+          !row ||
+          row.child !== child ||
+          index > JSON.parse(row.progress).length
+        )
+          return c.json({ error: "请打开当前练习" }, 403);
+        const item = JSON.parse(row.items)[index];
+        const text =
+          kind === "hint"
+            ? lastGuide(task, index)?.hint
+            : item?.voice || item?.stem;
+        if (!item || !text) return c.json({ error: "没有可朗读的内容" }, 404);
+        if (!speech) return c.body(null, 204);
+        let mp3;
+        try {
+          mp3 = await speech(text);
+        } catch {
+          return c.body(null, 204);
+        }
+        authorize(c.get("token"), child);
+        return c.body(new Uint8Array(mp3), 200, {
+          "Content-Type": "audio/mpeg",
+        });
       },
     )
     .post("/api/diagnose", zValidator("json", questionRef), async (c) => {

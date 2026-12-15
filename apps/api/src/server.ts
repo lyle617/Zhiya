@@ -4,11 +4,13 @@ import { fileURLToPath } from "node:url";
 import { relative, join } from "node:path";
 import { createApp } from "./workbench.ts";
 import { configuredProvider } from "./provider.ts";
+import { configuredSpeech } from "./speech.ts";
 import { dataRoot } from "../../../practice/bank.mjs";
 
 const { app, close } = createApp(
   join(dataRoot, "family.sqlite"),
   configuredProvider(),
+  configuredSpeech(),
 );
 const root = relative(
   process.cwd(),

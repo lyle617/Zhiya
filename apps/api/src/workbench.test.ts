@@ -92,8 +92,38 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
   assert.equal((await state()).growth[0].corrected, 1);
 });
 
-function family() {
-  const { app, close } = createApp(":memory:", null);
+test("朗读只接受当前题与已给提示，合成失败允许设备回退", async (t) => {
+  const texts: string[] = [];
+  const { post, close } = family(async (text) => {
+    texts.push(text);
+    if (texts.length > 2) throw Error("timeout");
+    return new Uint8Array([1, 2, 3]);
+  });
+  t.after(close);
+  const state = async () => (await post("state", {})).json();
+  const child = (await state()).children[0].id;
+  await post("plan", {
+    key: crypto.randomUUID(),
+    child,
+    items: [{ unit: "cnm_p039", count: 3, kind: "sync", mode: "bank" }],
+  });
+  const task = (await state()).tasks[0];
+  const input = { task: task.id, index: 0, kind: "read" };
+  assert.equal((await post("speech", input)).status, 403);
+  await post("switch", { child, pin: "321987" });
+  assert.equal((await post("speech", { ...input, index: 1 })).status, 403);
+  assert.equal((await post("speech", { ...input, text: "test" })).status, 400);
+  assert.equal((await post("speech", { ...input, kind: "hint" })).status, 404);
+  const audio = await post("speech", input);
+  assert.equal(audio.headers.get("content-type"), "audio/mpeg");
+  const prompt = await (await post("hint", { task: task.id, index: 0 })).json();
+  assert.equal((await post("speech", { ...input, kind: "hint" })).status, 200);
+  assert.deepEqual(texts, [task.items[0].stem, prompt.hint]);
+  assert.equal((await post("speech", input)).status, 204);
+});
+
+function family(speech: Parameters<typeof createApp>[2] = null) {
+  const { app, close } = createApp(":memory:", null, speech);
   let cookie = "";
   const post = async (path: string, data: unknown) => {
     const resp = await app.request("http://localhost/api/" + path, {
