@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from "react";
+import { MessagesSquare, Send } from "lucide-react";
+import { client, cache } from "./api";
+let suspend: (() => Promise<void>) | undefined;
+export async function suspendActive() {
+  try {
+    await suspend?.();
+  } catch {
+    /* 上次完整提示已在服务端保存 */
+  }
+}
+export function Coach({ task, index }: { task: string; index: number }) {
+  const [sid, setSid] = useState("");
+  const [message, show] = useState("");
+  const [busy, wait] = useState(false);
+  const [question, ask] = useState("");
+  const [editing, edit] = useState(false);
+  const [error, fail] = useState("");
+  const [extra, added] = useState(false);
+  const current = useRef<{
+    runId: string;
+    controller: AbortController;
+    rendered: string;
+  } | null>(null);
+  const endpoint = client.tutor.sessions[":sid"];
+  useEffect(() => {
+    let live = true;
+    client.tutor.sessions
+      .$post({ json: { task, index } })
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        if (live) {
+          setSid(data.sid);
+          show(data.text);
+          added(!!data.anchor.extra);
+        }
+      })
+      .catch(() => {
+        if (live) fail("辅导连接暂时不可用，可使用题目提示。");
+      });
+    return () => {
+      live = false;
+    };
+  }, [task, index]);
+  async function stop(action: "interrupt" | "suspend") {
+    const run = current.current;
+    current.current = null;
+    wait(false);
+    if (!sid) return;
+    try {
+      await endpoint[action].$post({
+        param: { sid },
+        json: { runId: run?.runId, rendered: run?.rendered },
+      });
+    } finally {
+      run?.controller.abort();
+    }
+  }
+  useEffect(() => {
+    if (!sid) return;
+    suspend = () => stop("suspend");
+    return () => {
+      suspend = undefined;
+      void stop("suspend").catch(() => {});
+    };
+  }, [sid]);
+  async function begin(prompt: string, stuck = false) {
+    if (!sid || current.current) return;
+    const run = {
+      runId: crypto.randomUUID(),
+      controller: new AbortController(),
+      rendered: "",
+    };
+    current.current = run;
+    wait(true);
+    edit(false);
+    ask("");
+    show("");
+    fail("");
+    try {
+      const response = await endpoint.stream.$post(
+        { param: { sid }, json: { prompt, runId: run.runId, stuck } },
+        { init: { signal: run.controller.signal } },
+      );
+      if (!response.ok || !response.body) throw Error();
+      const reader = response.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      let buffer = "";
+      while (current.current === run) {
+        const { done, value } = await reader.read();
+        if (done || current.current !== run) break;
+        buffer += value;
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() || "";
+        for (const frame of parts) {
+          const line = frame.split("\n").find((s) => s.startsWith("data:"));
+          if (!line) continue;
+          const data = JSON.parse(line.slice(5));
+          if (data.runId !== run.runId) continue;
+          if (frame.includes("event: delta")) {
+            run.rendered += data.text;
+            show(run.rendered);
+          }
+          if (frame.includes("event: failed")) fail(data.text);
+          if (frame.includes("event: done") && data.text) {
+            added(true);
+            void cache.invalidateQueries({ queryKey: ["family"] });
+          }
+        }
+      }
+    } catch {
+      if (current.current === run) fail("这次没讲完，请重试。");
+    } finally {
+      if (current.current === run) {
+        current.current = null;
+        wait(false);
+      }
+    }
+  }
+  return (
+    <section className="coach">
+      <div className="row">
+        <button
+          className="soft"
+          disabled={!sid || busy}
+          onClick={() =>
+            begin(
+              message ? "这一步我还不明白，请换一种提示。" : "请引导我读题。",
+              !!message,
+            )
+          }
+        >
+          <MessagesSquare />
+          {message ? "我还没懂" : "一起想一想"}
+        </button>
+        <button
+          className="link"
+          disabled={!sid}
+          onClick={async () => {
+            await stop("interrupt");
+            edit(true);
+          }}
+        >
+          ✋ 打断并追问
+        </button>
+      </div>
+      {(message || busy) && <p role="status">{message || "小芽正在思考…"}</p>}
+      {editing && (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void begin(question.trim());
+          }}
+        >
+          <input
+            aria-label="追问"
+            maxLength={300}
+            placeholder="哪一步没想明白？"
+            value={question}
+            onChange={(e) => ask(e.target.value)}
+          />
+          <button className="primary" disabled={!question.trim()}>
+            <Send />
+            发送追问
+          </button>
+        </form>
+      )}
+      {extra && <small>巩固题已加入今日清单</small>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

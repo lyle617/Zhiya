@@ -1,3 +1,4 @@
+import { Evidence } from "./knowledge";
 import { useState } from "react";
 import { grades, gradeNames, gradeTrack } from "@zhiya/shared";
 import type { Body } from "./api";
@@ -176,41 +177,43 @@ export function Settings({
         </button>
       </form>
       {tasks && (
-        <aside className="profile-summary stack">
-          <h2>
-            <Sparkles />
-            伴学画像预览
-          </h2>
-          <h1>
-            {name || "孩子"} · {gradeNames[grade - 1]}年级{term}册
-          </h1>
-          <div className="row">
-            <span className="pill">{gradeTrack(grade)}</span>
-            <span className="pill">
-              <ShieldCheck size={16} />
-              护眼 {minutes} 分钟
-            </span>
-          </div>
-          <div>
-            <small>兴趣和讲解偏好</small>
-            <p>{interests || "待补充"}</p>
-          </div>
-          <div>
-            <small>近七天学情</small>
-            <p>
-              {records.length
-                ? "已作答 " +
-                  records.length +
-                  " 题，首答错误 " +
-                  records.filter((p) => !p.correct).length +
-                  " 题，待订正 " +
-                  pending +
-                  " 题"
-                : "还没有练习记录"}
-            </p>
-          </div>
-          <div id="profile-evidence"></div>
-        </aside>
+        <div className="stack">
+          {profile && <Evidence child={profile.id} />}
+          <aside className="profile-summary stack">
+            <h2>
+              <Sparkles />
+              伴学画像预览
+            </h2>
+            <h1>
+              {name || "孩子"} · {gradeNames[grade - 1]}年级{term}册
+            </h1>
+            <div className="row">
+              <span className="pill">{gradeTrack(grade)}</span>
+              <span className="pill">
+                <ShieldCheck size={16} />
+                护眼 {minutes} 分钟
+              </span>
+            </div>
+            <div>
+              <small>兴趣和讲解偏好</small>
+              <p>{interests || "待补充"}</p>
+            </div>
+            <div>
+              <small>近七天学情</small>
+              <p>
+                {records.length
+                  ? "已作答 " +
+                    records.length +
+                    " 题，首答错误 " +
+                    records.filter((p) => !p.correct).length +
+                    " 题，待订正 " +
+                    pending +
+                    " 题"
+                  : "还没有练习记录"}
+              </p>
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   );
@@ -378,7 +381,7 @@ export function LessonForm({
                 {source.first.correction &&
                   " · 订正 " + source.first.correction.value}
               </p>
-              {state.ai && (
+              {state.features.tutor && (
                 <button
                   className="soft"
                   type="button"

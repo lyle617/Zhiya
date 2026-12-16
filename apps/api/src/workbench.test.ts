@@ -64,8 +64,9 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
   assert.equal((await post("archive", save)).status, 200);
   assert.equal((await state()).tasks.length, 0);
   assert.equal(
-    (await post("archive", { ...save, id: crypto.randomUUID() })).status,
-    409,
+    (await (await post("archive", { ...save, id: crypto.randomUUID() })).json())
+      .paperId,
+    id,
   );
   const archive = { ...save, version: 1, publish: true };
   for (let i = 0; i < 2; i++)

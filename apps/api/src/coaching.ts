@@ -88,7 +88,6 @@ export async function guide(
   q: Question,
   u: Course,
   level: number,
-  provider: Provider | null,
 ): Promise<Guide> {
   const local = (hint: string): Guide => ({
     level,
@@ -109,25 +108,6 @@ export async function guide(
     const prompt = local(candidates[i]);
     if (calc?.op === "+") prompt.ones = [calc.a % 10, calc.b % 10];
     return prompt;
-  }
-  if (provider) {
-    try {
-      const result = await provider.call("coach", {
-        subject: u.subject,
-        grade: u.grade,
-        term: u.term,
-        lesson: u.title,
-        method: u.method,
-        stem: q.stem,
-        previous: firstQuestion(q, u),
-        candidates,
-      });
-      const choice = result?.[0]?.choice;
-      if (Number.isInteger(choice) && choice >= 0 && choice < candidates.length)
-        return { ...step(choice), via: "ai" };
-    } catch {
-      /* 连接失败时立即使用同一组本地提问。 */
-    }
   }
   return step(0);
 }

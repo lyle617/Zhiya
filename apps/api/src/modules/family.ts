@@ -1,3 +1,4 @@
+import { termsFor } from "./kb.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -91,7 +92,12 @@ export function family({
         locked: false as const,
         role: role ? ("child" as const) : ("parent" as const),
         hasPin: !!setting(),
-        ai: !!provider,
+        ai: provider.available("variant_gen"),
+        features: {
+          vision: provider.available("vision_grade"),
+          essay: provider.available("essay_grade"),
+          tutor: provider.available("socratic_tutor"),
+        },
         children,
         childId,
         today,
@@ -110,7 +116,11 @@ export function family({
       if (!p) throw new InputError("请选择孩子");
       const inBook = (u: any) => u.grade === p.grade && u.term === p.term;
       return c.json({
-        courses: role ? [] : units.filter(inBook),
+        courses: role
+          ? []
+          : units
+              .filter(inBook)
+              .map((u) => ({ ...u, terms: termsFor(db, childId, u) })),
         chinese: role
           ? courses
               .filter((u: any) => u.subject === "语文" && inBook(u))
@@ -118,7 +128,7 @@ export function family({
                 id: u.id,
                 title: u.title,
                 section: u.section,
-                words: u.terms?.length || 0,
+                words: termsFor(db, childId, u).length,
                 types: [...new Set<string>(u.items.map((q: any) => q.type))],
               }))
           : [],

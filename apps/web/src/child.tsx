@@ -1,3 +1,4 @@
+import { Coach } from "./coach";
 import { Track, DrillLinks, Scratch } from "./drills";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -487,6 +488,9 @@ export function Study({
           {hint?.ones && !done && <TenFrame key={key} ones={hint.ones} />}
         </div>
         <div className="answer-area stack">
+          {!item.dictation && !done && (
+            <Coach key={key} task={task.id} index={index} />
+          )}
           {item.options ? (
             <div className="options">
               {item.options

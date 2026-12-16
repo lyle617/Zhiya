@@ -18,7 +18,7 @@ export type TaskRow = {
   created: number;
 };
 export function database(filename: string) {
-  const db = new DatabaseSync(filename);
+  const db = new DatabaseSync(filename, { allowExtension: true });
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;",
   );

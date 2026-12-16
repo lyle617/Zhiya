@@ -1,3 +1,4 @@
+import { enqueueReflection } from "./profiles.ts";
 import type { Attempt } from "../growth.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -61,7 +62,12 @@ export function tutor({
       const { task, index } = c.req.valid("json");
       const row = getTask(task);
       const first = row && JSON.parse(row.progress)[index];
-      if (!row || !first || first.correct || !provider)
+      if (
+        !row ||
+        !first ||
+        first.correct ||
+        !provider.available("socratic_tutor")
+      )
         throw new InputError("请选择已答错的题目并配置 AI 服务。");
       const item = JSON.parse(row.items)[index];
       const unit = units.find((u: any) => u.id === item.unit);
@@ -103,7 +109,7 @@ export function tutor({
           (level === 3 && !canShowExample(task, index, item))
         )
           return c.json({ error: "先试试上一步吧。" }, 409);
-        const step = await guide(item, unit, level, provider);
+        const step = await guide(item, unit, level);
         authorize(c.get("token"), child);
         if (getTask(task)?.progress !== row.progress)
           return c.json({ error: "进度已更新，请刷新。" }, 409);
@@ -143,7 +149,21 @@ export function tutor({
           help: helped,
           at: Date.now(),
         });
-        transaction(() => saveProgress(db, row, progress, input.index));
+        transaction(() => {
+          saveProgress(db, row, progress, input.index);
+          const attempt = progress[input.index];
+          enqueueReflection(db, row.child, {
+            topic: item.unit,
+            correct: attempt.correct,
+            ref: row.id + ":" + input.index,
+            label: attempt.correct
+              ? attempt.help
+                ? "借助提示完成练习"
+                : "独立完成练习"
+              : "练习需要订正",
+            detail: item.stem,
+          });
+        });
       }
       return c.json({
         reply: progress[input.index],

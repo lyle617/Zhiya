@@ -72,6 +72,7 @@ export type State = {
   }[];
   hasPin: boolean;
   ai: boolean;
+  features: { vision: boolean; essay: boolean; tutor: boolean };
   pack: string;
   reviews: {
     id: string;

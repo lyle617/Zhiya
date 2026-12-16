@@ -65,6 +65,7 @@ export function createUploads(filename: string) {
     return readFileSync(path);
   }
   return {
+    root,
     save,
     read,
     file: (relative: string) => basename(relative),

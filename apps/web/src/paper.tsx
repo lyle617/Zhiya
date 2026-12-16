@@ -1,3 +1,4 @@
+import { useView } from "./api";
 import { useState, useEffect } from "react";
 import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
 import type { PaperLine } from "../../api/src/paper";
@@ -50,6 +51,53 @@ export function Paper({
   const [rows, setRows] = useState<PaperLine[]>([]);
   const [index, select] = useState(0);
   const [unit, choose] = useState("");
+  const jobKey = "zhiya-photo-" + child.id;
+  const [job, watch] = useState(() =>
+    page ? "" : sessionStorage.getItem(jobKey) || "",
+  );
+  const [percent, progress] = useState(0);
+  const [failed, setFailed] = useState(false);
+  function resume(paperId: string) {
+    sessionStorage.removeItem(jobKey);
+    useView.getState().navigate("photo:" + paperId + ":growth");
+  }
+  useEffect(() => {
+    if (!job || failed) return;
+    let live = true,
+      timer: number;
+    async function poll() {
+      try {
+        const response = await client["media-jobs"][":id"].$get({
+          param: { id: job },
+        });
+        if (!live) return;
+        if (!response.ok) throw Error();
+        const r = await response.json();
+        if (!live) return;
+        progress(r.progress);
+        if (r.status === "done") {
+          resume(r.paperId);
+          return;
+        }
+        if (r.status === "failed") {
+          fail(r.error);
+          setFailed(true);
+          return;
+        }
+        timer = window.setTimeout(poll, 450);
+      } catch {
+        if (live) {
+          fail("进度读取失败，请重试。");
+          setFailed(true);
+        }
+      }
+    }
+    void poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [job, failed]);
   const [busy, wait] = useState(!!page);
   const [error, fail] = useState("");
   useEffect(() => {
@@ -138,8 +186,13 @@ export function Paper({
         kind: "photo",
         image,
       });
-      if ("rows" in res)
-        setRows(res.rows.map((r: PaperLine) => ({ ...r, unit })));
+      if ("jobId" in res) {
+        if (res.paperId) resume(res.paperId);
+        else {
+          sessionStorage.setItem(jobKey, res.jobId);
+          watch(res.jobId);
+        }
+      }
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -172,7 +225,7 @@ export function Paper({
           crops[i] = result.file;
         }
       }
-      await send("archive", {
+      const result = await send("archive", {
         crops,
         id,
         version,
@@ -181,6 +234,10 @@ export function Paper({
         rows,
         publish,
       });
+      if ("paperId" in result && typeof result.paperId === "string") {
+        resume(result.paperId);
+        return;
+      }
       finish(publish ? "已归档，错题已加入错题再练" : "已暂存到学情");
     } catch (e) {
       fail((e as Error).message);
@@ -211,7 +268,46 @@ export function Paper({
         <Camera />
         整页批改 · {child.name}
       </h2>
-      {!page && !rows.length && (
+      {job && (
+        <div className="stack" role="status">
+          <p>
+            {failed
+              ? "批改暂停"
+              : percent >= 60
+                ? "正在独立复核"
+                : "正在识读原卷"}
+          </p>
+          <progress max={100} value={percent} />
+          {failed && (
+            <div className="row">
+              <button
+                className="primary"
+                onClick={async () => {
+                  await client["media-jobs"][":id"].retry.$post({
+                    param: { id: job },
+                  });
+                  fail("");
+                  setFailed(false);
+                }}
+              >
+                重试这一页
+              </button>
+              <button
+                className="soft"
+                onClick={() => {
+                  sessionStorage.removeItem(jobKey);
+                  watch("");
+                  setFailed(false);
+                  fail("");
+                }}
+              >
+                重新选择
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {!job && !page && !rows.length && (
         <label className="upload">
           <Upload />
           {image ? "更换照片" : "选择图片或拍照"}
@@ -267,7 +363,7 @@ export function Paper({
                 {options}
               </select>
             </label>
-            {!rows.length && (
+            {!job && !rows.length && (
               <button className="primary" disabled={busy || !ai} onClick={read}>
                 <Camera />
                 {busy
@@ -388,7 +484,7 @@ export function Paper({
             )}
             <button
               className="soft"
-              disabled={busy || rows.length >= 80}
+              disabled={!!job || busy || rows.length >= 80}
               onClick={add}
             >
               <Plus />

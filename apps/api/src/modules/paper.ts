@@ -1,3 +1,5 @@
+import { enqueueReflection } from "./profiles.ts";
+import { enqueuePaper } from "../workers/job-runner.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -121,13 +123,12 @@ export function paper({
         r.archived = true;
       }
       const digest = image ? fingerprint(image) : null;
-      if (
+      const duplicate =
         !saved &&
         db
-          .prepare("SELECT 1 FROM papers WHERE child=? AND digest=?")
-          .get(child, digest)
-      )
-        return c.json({ error: "这一页已保存，请在学情中继续核对。" }, 409);
+          .prepare("SELECT id FROM papers WHERE child=? AND digest=?")
+          .get(child, digest);
+      if (duplicate) return c.json({ ok: true, paperId: String(duplicate.id) });
       db.exec("BEGIN IMMEDIATE");
       try {
         const body = JSON.stringify(rows);
@@ -176,6 +177,10 @@ export function paper({
             line.status,
             line.unit,
           );
+          if (line.reason.startsWith("沙盒纠偏"))
+            db.prepare(
+              "UPDATE grading_items SET sandbox_verdict='corrected' WHERE id=?",
+            ).run(id + ":" + i);
         }
         if (accepted.length) {
           const taskId = randomUUID();
@@ -190,9 +195,18 @@ export function paper({
             now,
           );
           const task = getTask(taskId)!;
-          accepted.forEach((a, index) =>
-            recordAttempt(db, task, index, a.attempt),
-          );
+          accepted.forEach((a, index) => {
+            recordAttempt(db, task, index, a.attempt);
+            enqueueReflection(db, child, {
+              topic: a.item.unit,
+              label: a.attempt.correct
+                ? "纸笔练习首答正确"
+                : "纸笔练习需要订正",
+              correct: a.attempt.correct,
+              ref: taskId + ":" + index,
+              detail: a.item.stem,
+            });
+          });
         }
         db.exec("COMMIT");
       } catch (e) {
@@ -214,12 +228,15 @@ export function paper({
       async (c) => {
         const input = c.req.valid("json");
         const p = (await all(input.child)).find((p) => p.id === input.child);
-        if (!p || !provider)
+        if (
+          !p ||
+          !provider.available(
+            input.kind === "photo" ? "vision_grade" : "essay_grade",
+          )
+        )
           throw new InputError("请先配置 AI 服务并选择孩子。");
         if (input.kind === "photo") {
-          const rows = await readPaper(provider, input.image, p.grade!);
-          authorize(c.get("token"), null);
-          return c.json({ rows });
+          return c.json(enqueuePaper(db, uploads, input.child, input.image));
         }
         const draft = await reviewPhoto(
           provider,
@@ -228,9 +245,45 @@ export function paper({
           p.grade!,
         );
         authorize(c.get("token"), null);
+        enqueueReflection(db, input.child, {
+          topic: "essay",
+          ref: "essay:" + fingerprint(input.image),
+          correct: true,
+          label: "完成一次作文精批",
+          detail: draft.slice(0, 300),
+        });
         return c.json({ draft });
       },
     )
+    .get("/api/media-jobs/:id", (c) => {
+      const row = db
+        .prepare(
+          "SELECT status,paper_id,attempt_count,error_message,result_summary_json FROM media_jobs WHERE id=? AND job_type='homework_grade' AND family_id='local'",
+        )
+        .get(c.req.param("id"));
+      if (!row) return c.json({ error: "未找到该页" }, 404);
+      return c.json({
+        status: String(row.status),
+        paperId: String(row.paper_id || ""),
+        attempts: Number(row.attempt_count),
+        progress:
+          (JSON.parse(String(row.result_summary_json || "{}"))
+            .progress as number) || 0,
+        error: String(row.error_message || ""),
+      });
+    })
+    .post("/api/media-jobs/:id/retry", (c) => {
+      const id = c.req.param("id");
+      if (
+        !db
+          .prepare(
+            "UPDATE media_jobs SET status='queued',attempt_count=0,error_message=NULL WHERE id=? AND family_id='local' AND status='failed' AND job_type='homework_grade'",
+          )
+          .run(id).changes
+      )
+        throw new InputError("任务已在处理或已经完成。");
+      return c.json({ jobId: id });
+    })
     .post(
       "/api/review",
       zValidator(

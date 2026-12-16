@@ -85,7 +85,16 @@ export function auth(db: DatabaseSync) {
             "self",
             "speech",
           ];
-    if (s.child && !allowed.includes(c.req.path.slice(5)))
+    if (
+      s.child &&
+      !allowed.includes(c.req.path.slice(5)) &&
+      !(
+        s.child !== "locked" &&
+        /^\/api\/tutor\/sessions(?:\/[\w-]+\/(?:stream|interrupt|suspend))?$/.test(
+          c.req.path,
+        )
+      )
+    )
       return c.json({ error: "请先解锁家长端" }, 403);
     await next();
   });

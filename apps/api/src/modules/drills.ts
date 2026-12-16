@@ -1,3 +1,4 @@
+import { enqueueReflection } from "./profiles.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -210,6 +211,15 @@ export function drills({ db, transaction, scope }: Services) {
                   : "drill",
             )
           : undefined;
+        enqueueReflection(db, child, {
+          topic: row.pluginType,
+          correct: verdict.correct,
+          ref: input.id,
+          label: verdict.correct
+            ? "独立完成" + plugin.subject + "互动题"
+            : plugin.subject + "练习待加强",
+          detail: payload.stem + " " + (verdict.errorTag || ""),
+        });
         const result = { ...verdict, mistakeId, state };
         db.prepare(
           "UPDATE drill_rounds SET answer=?,result_json=? WHERE id=? AND child_id=?",

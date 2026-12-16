@@ -243,6 +243,7 @@ CREATE TABLE IF NOT EXISTS ai_telemetry_logs (
   block_reason TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS reflection_streaks(child_id TEXT REFERENCES children(id) ON DELETE CASCADE,topic TEXT,wins INTEGER NOT NULL,PRIMARY KEY(child_id,topic));
 CREATE TABLE IF NOT EXISTS drill_rounds (
  id TEXT PRIMARY KEY,
  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,

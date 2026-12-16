@@ -16,7 +16,8 @@
     "start": "node practice/server.mjs",
     "pretest": "node tools/init.mjs",
     "test": "node --test practice/*.test.mjs practice/test.mjs",
-    "pack:build": "node tools/init.mjs --build",
+    "pack:build": "node tools/init.mjs --build && pnpm seed:build",
+    "seed:build": "pnpm --filter @zhiya/data-packs build",
     "pack:verify": "node tools/init.mjs --verify",
     "report": "node practice/report.mjs"
   }

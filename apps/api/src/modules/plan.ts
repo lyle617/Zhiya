@@ -1,3 +1,4 @@
+import { termsFor } from "./kb.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -84,16 +85,17 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           : item.kind;
         let questions;
         if (item.kind === "dictation") {
-          if (!u.terms?.length || u.terms.length < item.count)
+          const words = termsFor(db, p.id, u);
+          if (words.length < item.count)
             throw new InputError("本课可听写字词不足。");
-          questions = u.terms
+          questions = words
             .slice(0, item.count)
             .map((word: string, i: number) => dictationItem(u.id, word, i));
         } else {
           questions = await generate(
             { ...item, scene, sourceMode: item.mode },
             history,
-            provider?.call,
+            provider.available("variant_gen") ? provider.call : undefined,
           );
         }
         ready.push({
@@ -183,7 +185,7 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           if (lesson && u.id !== lesson) return false;
           if (kind === "mistake") return u.id === missed?.unit;
           if (kind === "dictation")
-            return u.subject === "语文" && u.terms?.length >= 3;
+            return u.subject === "语文" && termsFor(db, child, u).length >= 3;
           if (kind === "challenge" && type)
             return (
               u.subject === "语文" && u.items.some((q: any) => q.type === type)
@@ -209,7 +211,7 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
         const seen = new Set(history.map((a) => a.key));
         const items =
           kind === "dictation"
-            ? [...unit.terms]
+            ? termsFor(db, child, unit)
                 .sort(
                   (a: string, b: string) =>
                     Number(seen.has(unit.id + "-" + a)) -

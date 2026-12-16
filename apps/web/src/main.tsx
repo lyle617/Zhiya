@@ -1,3 +1,6 @@
+import { Knowledge } from "./knowledge";
+import { Ops } from "./ops";
+import { suspendActive } from "./coach";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect, type ReactNode } from "react";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -175,7 +178,7 @@ function Workspace({
     () => Number(sessionStorage.getItem("timer-" + child.id)) || 0,
   );
   const [rest, setRest] = useState(false);
-  const [search, setSearch] = useState("");
+
   useEffect(() => {
     if (!isChild || rest) return;
     const t = setInterval(() => {
@@ -183,7 +186,11 @@ function Workspace({
         setElapsed((s) => {
           const n = s + 1;
           sessionStorage.setItem("timer-" + child.id, String(n));
-          if (n >= child.minutes * 60) setRest(true);
+          if (
+            n === child.minutes * 60 ||
+            (s >= child.minutes * 60 && n % 5 === 1)
+          )
+            void suspendActive().finally(() => setRest(true));
           return n;
         });
     }, 1000);
@@ -286,7 +293,7 @@ function Workspace({
         page={taskId || undefined}
         courses={arrange(state, child)}
         child={child}
-        ai={state.ai}
+        ai={state.features.vision}
         send={action}
         finish={leave}
       />
@@ -298,7 +305,7 @@ function Workspace({
         child={child}
         kind={screen}
         send={action}
-        ai={state.ai}
+        ai={state.features.essay}
         finish={() => leave("核对稿已保存到学情")}
       />
     );
@@ -518,7 +525,13 @@ function Workspace({
             finish={finish}
           />
         ) : page === "profile" ? (
-          <div className="profile-page">
+          <div className="profile-page stack">
+            <div className="line">
+              <h1>孩子画像</h1>
+              <button className="soft" onClick={() => navigate("ops")}>
+                运维台
+              </button>
+            </div>
             <Settings
               tasks={tasks}
               key={child.id}
@@ -533,39 +546,16 @@ function Workspace({
               }}
             />
           </div>
+        ) : page === "ops" ? (
+          <Ops />
         ) : page === "library" ? (
-          <section className="stack">
-            <h1>本册知识库</h1>
-            <input
-              type="search"
-              placeholder="查课文、知识点或字词"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {arrange(state, child)
-              .filter((c) =>
-                [c.title, c.section, ...c.terms].some((x) =>
-                  x.includes(search.trim()),
-                ),
-              )
-              .map((c) => (
-                <button
-                  key={c.id}
-                  className="list-row"
-                  onClick={() => open("sync:" + c.id)}
-                >
-                  <span>
-                    {c.title}
-                    <small>
-                      {c.subject} · {c.section}{" "}
-                      {c.page ? " · 第 " + c.page + " 页" : ""}
-                    </small>
-                  </span>
-                  <b>{c.count} 题</b>
-                  <ChevronRight />
-                </button>
-              ))}
-          </section>
+          <Knowledge
+            key={child.id}
+            child={child.id}
+            courses={arrange(state, child)}
+            open={open}
+            ai={state.features.vision}
+          />
         ) : (
           <section className="stack">
             <h1>{child.name}的学情</h1>

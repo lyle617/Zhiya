@@ -1,3 +1,4 @@
+import { enqueueReflection } from "./profiles.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -54,7 +55,16 @@ export function growth({
         return c.json({ correct: false });
       }
       first.correction = { value, at: Date.now() };
-      transaction(() => saveProgress(db, row, progress, index));
+      transaction(() => {
+        saveProgress(db, row, progress, index);
+        enqueueReflection(db, row.child, {
+          topic: item.unit,
+          label: "完成原题订正",
+          correct: true,
+          ref: task + ":fix:" + index,
+          detail: item.stem,
+        });
+      });
       return c.json({ correct: true });
     })
     .post(

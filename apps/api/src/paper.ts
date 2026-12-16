@@ -91,15 +91,18 @@ export function reconcile(first: Reading[], second: Reading[]): PaperLine[] {
       calc.value >= 0 &&
       q.answer === answer &&
       /^\d+$/.test(q.value.normalize("NFKC"));
-    const reason = ready
-      ? "两次识读与算式验算一致"
-      : !check
-        ? "缺少独立复核"
-        : !agree
-          ? "识读有差异，复核读到「" + check.value + "」"
-          : !q.clear || !check.clear
-            ? "字迹或题意待确认"
-            : "请核对题干、原答和参考答案";
+    const reason =
+      calc && answer !== q.answer
+        ? "沙盒纠偏，参考答案与复算结果不同"
+        : ready
+          ? "两次识读与算式验算一致"
+          : !check
+            ? "缺少独立复核"
+            : !agree
+              ? "识读有差异，复核读到「" + check.value + "」"
+              : !q.clear || !check.clear
+                ? "字迹或题意待确认"
+                : "请核对题干、原答和参考答案";
     return {
       number: q.number,
       stem: q.stem,
@@ -117,11 +120,13 @@ export async function readPaper(
   provider: Provider,
   image: string,
   grade: number,
+  progress?: () => void,
 ) {
   const first = await read(provider, image, grade, false).catch(() => {
     throw new InputError("整页识读未完成，请重新拍照或手动录入。");
   });
-  const second = provider.verifier
+  progress?.();
+  const second = provider.available("vision_grade")
     ? await read(provider, image, grade, true).catch(() => [])
     : [];
   return reconcile(first, second);

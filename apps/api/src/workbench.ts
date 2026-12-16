@@ -1,3 +1,6 @@
+import { sessions } from "./modules/sessions.ts";
+import { profiles } from "./modules/profiles.ts";
+import { startRunner } from "./workers/job-runner.ts";
 import { database } from "./db/client.ts";
 import { auth } from "./middleware/auth.ts";
 import { family } from "./modules/family.ts";
@@ -7,23 +10,47 @@ import { tutor } from "./modules/tutor.ts";
 import { growth } from "./modules/growth.ts";
 import { drills } from "./modules/drills.ts";
 import { createContext } from "./context.ts";
-import type { Provider } from "./provider.ts";
+import { createRouter, type Env } from "./ai/router.ts";
+import { kb } from "./modules/kb.ts";
+import { initIndex } from "@zhiya/data-packs";
+import { ops } from "./modules/ops.ts";
 import type { Speech } from "./speech.ts";
 export function createApp(
   filename: string,
-  provider: Provider | null,
+  env: Env | null,
   speech: Speech | null = null,
 ) {
   const store = database(filename);
+  const provider = createRouter(store.db, env ?? {});
   const security = auth(store.db);
-  const ctx = createContext(store, security, provider, speech);
+  const ctx = createContext(
+    store,
+    security,
+    provider,
+    speech,
+    initIndex(store.db),
+  );
+  const worker = startRunner(ctx);
+  const tutoring = sessions(ctx);
   const app = security.routes
+    .route("/", tutoring.routes)
+    .route("/", profiles(ctx))
+    .route("/", kb(ctx))
+    .route("/", ops(ctx))
     .route("/", family(ctx))
     .route("/", planRoutes(ctx))
     .route("/", paper(ctx))
     .route("/", tutor(ctx))
     .route("/", growth(ctx))
     .route("/", drills(ctx));
-  return { app, close: store.close };
+  return {
+    app,
+    worker,
+    close: () => {
+      tutoring.shutdown();
+      worker.stop();
+      store.close();
+    },
+  };
 }
 export type AppType = ReturnType<typeof createApp>["app"];

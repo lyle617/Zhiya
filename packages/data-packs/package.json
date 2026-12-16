@@ -1,0 +1,17 @@
+{
+  "name": "@zhiya/data-packs",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node src/build.ts"
+  },
+  "optionalDependencies": {
+    "sqlite-vec": "^0.1.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}
