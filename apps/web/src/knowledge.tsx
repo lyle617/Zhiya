@@ -7,6 +7,7 @@ import {
   Search,
   X,
   FileCheck,
+  NotebookPen,
 } from "lucide-react";
 import { cache, client, type Course } from "./api";
 import { openImage } from "./paper";
@@ -143,6 +144,7 @@ export function Knowledge({
 }) {
   const [track, select] = useState<"A" | "B">("A");
   const [term, setTerm] = useState("");
+  const [writing, write] = useState(false);
   const [drawer, show] = useState(false);
   const [note, say] = useState("");
   const query = term.trim();
@@ -162,10 +164,17 @@ export function Knowledge({
     <section className="stack">
       <div className="line">
         <h1>知识库</h1>
-        <button className="soft" onClick={() => show(true)}>
-          <Camera />
-          拍课本校准词表
-        </button>
+        {track === "B" ? (
+          <button className="soft" onClick={() => write(true)}>
+            <NotebookPen />
+            录入校本重点
+          </button>
+        ) : (
+          <button className="soft" onClick={() => show(true)}>
+            <Camera />
+            拍课本校准词表
+          </button>
+        )}
       </div>
       <div className="segments">
         {(["A", "B"] as const).map((t) => (
@@ -228,6 +237,21 @@ export function Knowledge({
             <ChevronRight />
           </button>
         ))}
+      {writing && (
+        <SchoolNote
+          key={child}
+          child={child}
+          ai={ai}
+          close={(m) => {
+            write(false);
+            if (m) {
+              say(m);
+              setTerm("");
+              void cache.invalidateQueries({ queryKey: ["kb", child] });
+            }
+          }}
+        />
+      )}
       {drawer && (
         <Calibration
           child={child}
@@ -356,6 +380,104 @@ function Calibration({
         )}
         {error && <p role="alert">{error}</p>}
       </div>
+    </div>
+  );
+}
+
+function SchoolNote({
+  child,
+  ai,
+  close,
+}: {
+  child: string;
+  ai: boolean;
+  close: (message?: string) => void;
+}) {
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [subject, setSubject] = useState<"语文" | "数学" | "综合">("数学");
+  return (
+    <div className="drawer scrim">
+      <form
+        className="sidepanel stack"
+        role="dialog"
+        aria-modal="true"
+        aria-label="录入校本重点"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          wait(true);
+          fail("");
+          try {
+            const file = data.get("file");
+            let image: string | undefined;
+            if (file instanceof File && file.size) {
+              const canvas = document.createElement("canvas");
+              await openImage(file, canvas);
+              image = canvas.toDataURL("image/jpeg", 0.86);
+            }
+            const content = String(data.get("content") || "").trim();
+            if (!content && !image) throw Error("请填写重点或选择照片。");
+            const r = await children.kb.notes.$post({
+              param: { cid: child },
+              json: {
+                subject,
+                title: String(data.get("title")),
+                content,
+                image,
+              },
+            });
+            if (!r.ok) throw Error("录入失败，请检查照片与文本。");
+            close("已保存 " + (await r.json()).count + " 段校本重点");
+          } catch (e) {
+            fail((e as Error).message);
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <div className="line">
+          <h2>录入校本重点</h2>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label="关闭"
+            onClick={() => close()}
+          >
+            <X />
+          </button>
+        </div>
+        <label>
+          标题
+          <input required name="title" maxLength={100} />
+        </label>
+        <label>
+          学科
+          <select
+            value={subject}
+            onChange={(e) => setSubject(e.target.value as typeof subject)}
+          >
+            <option>数学</option>
+            <option>语文</option>
+            <option>综合</option>
+          </select>
+        </label>
+        <label>
+          重点内容
+          <textarea name="content" maxLength={12000} rows={8} />
+        </label>
+        {ai && (
+          <label>
+            拍照识别
+            <input type="file" name="file" accept="image/*" />
+          </label>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>
+          <Check />
+          {busy ? "正在保存…" : "保存重点"}
+        </button>
+      </form>
     </div>
   );
 }

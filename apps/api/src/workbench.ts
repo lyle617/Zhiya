@@ -12,7 +12,7 @@ import { drills } from "./modules/drills.ts";
 import { createContext } from "./context.ts";
 import { createRouter, type Env } from "./ai/router.ts";
 import { kb } from "./modules/kb.ts";
-import { initIndex } from "@zhiya/data-packs";
+import { initIndex, LOCAL_MODEL, EMBEDDING_DIMS } from "@zhiya/data-packs";
 import { ops } from "./modules/ops.ts";
 import type { Speech } from "./speech.ts";
 export function createApp(
@@ -28,7 +28,10 @@ export function createApp(
     security,
     provider,
     speech,
-    initIndex(store.db),
+    initIndex(store.db, false, {
+      embedding_model: provider.settings("embedding").model_id || LOCAL_MODEL,
+      embedding_dims: EMBEDDING_DIMS,
+    }).native,
   );
   const worker = startRunner(ctx);
   const tutoring = sessions(ctx);

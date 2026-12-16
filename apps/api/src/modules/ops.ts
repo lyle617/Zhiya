@@ -1,3 +1,9 @@
+import {
+  EMBEDDING_DIMS,
+  LOCAL_MODEL,
+  reindexDb,
+  readMeta,
+} from "@zhiya/data-packs";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -70,11 +76,50 @@ export function ops(ctx: Services) {
     )
     .post("/api/admin/ai-routes/test", zValidator("json", task), async (c) => {
       const now = Date.now();
-      await provider.ask(c.req.valid("json").taskKey, "只回答 OK", {});
+      const { taskKey } = c.req.valid("json");
+      if (taskKey === "embedding") {
+        const result = await provider.embedText("小学生语义检索测试");
+        if (
+          result.model === LOCAL_MODEL ||
+          result.vector.length !== EMBEDDING_DIMS
+        )
+          throw new InputError("云端向量服务不可用");
+      } else await provider.ask(taskKey, "只回答 OK", {});
       ctx.authorize(c.get("token"), null);
       return c.json({ ok: true, latency_ms: Date.now() - now });
     })
-    .get("/api/admin/telemetry", (c) => c.json(provider.telemetry()))
+    .post("/api/admin/kb/reindex", async (c) => {
+      const model = provider.settings("embedding").model_id || LOCAL_MODEL;
+      try {
+        const result = await reindexDb(
+          db,
+          ctx.native,
+          model,
+          provider.embedText,
+          () => {
+            ctx.authorize(c.get("token"), null);
+            if (
+              (provider.settings("embedding").model_id || LOCAL_MODEL) !== model
+            )
+              throw Error();
+          },
+        );
+        return c.json(result);
+      } catch {
+        throw new InputError(
+          "重建失败，请检查向量服务与额度后重试。原索引已保留。",
+        );
+      }
+    })
+    .get("/api/admin/telemetry", (c) =>
+      c.json({
+        ...provider.telemetry(),
+        index: {
+          ...readMeta(db),
+          expected: provider.settings("embedding").model_id || LOCAL_MODEL,
+        },
+      }),
+    )
     .put(
       "/api/admin/telemetry",
       zValidator(

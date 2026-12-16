@@ -1,3 +1,4 @@
+import { compile } from "./profiles.ts";
 import { termsFor } from "./kb.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -106,7 +107,17 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           questions = await generate(
             { ...item, scene, sourceMode: item.mode },
             history,
-            provider.available("variant_gen") ? provider.call : undefined,
+            provider.available("variant_gen")
+              ? (role: string, data: Record<string, unknown>) => {
+                  if (role !== "generate") return provider.call(role, data);
+                  const profile = compile(db, p.id, u.subject);
+                  return provider.call(role, {
+                    ...data,
+                    interests: profile.interests,
+                    recentErrors: profile.errors,
+                  });
+                }
+              : undefined,
           );
         }
         ready.push({

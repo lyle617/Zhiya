@@ -5,6 +5,7 @@
   "exports": "./src/index.ts",
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "node --test src/*.test.ts",
     "build": "node src/build.ts"
   },
   "optionalDependencies": {

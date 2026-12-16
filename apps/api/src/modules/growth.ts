@@ -54,12 +54,25 @@ export function growth({
         }
         return c.json({ correct: false });
       }
+      const messages = db
+        .prepare(
+          `SELECT content FROM tutor_messages WHERE session_id=(
+      SELECT id FROM tutor_sessions WHERE child_id=? AND json_extract(resume_anchor_json,'$.task')=? AND json_extract(resume_anchor_json,'$.index')=? ORDER BY updated_at DESC,rowid DESC LIMIT 1)
+      AND role='assistant' AND interrupted=0 ORDER BY rowid DESC LIMIT 3`,
+        )
+        .all(row.child, task, index);
+      const coaching = messages
+        .reverse()
+        .map((m) => String(m.content).slice(0, 100))
+        .join(" ")
+        .replace(/1[3-9]\d{9}|[\w.+-]+@[\w.-]+/g, "[已隐藏]");
       first.correction = { value, at: Date.now() };
       transaction(() => {
         saveProgress(db, row, progress, index);
         enqueueReflection(db, row.child, {
           topic: item.unit,
           label: "完成原题订正",
+          coaching: coaching || undefined,
           correct: true,
           ref: task + ":fix:" + index,
           detail: item.stem,

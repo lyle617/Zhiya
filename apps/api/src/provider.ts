@@ -10,7 +10,7 @@ export function configuredProvider(): Env {
     process.env.ZHIYA_AI_CONFIG ||
     join(homedir(), ".config", "zhiya", "practice.env");
   return !process.env.OPENAI_BASE_URL && existsSync(file)
-    ? parseEnv(readFileSync(file, "utf8"))
+    ? { ...parseEnv(readFileSync(file, "utf8")), ...process.env }
     : process.env;
 }
 export type Provider = Router;

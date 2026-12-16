@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Save, Download, Activity } from "lucide-react";
+import {
+  ArrowLeft,
+  Save,
+  Download,
+  Activity,
+  RefreshCw,
+  WandSparkles,
+} from "lucide-react";
 import { client, cache, useView } from "./api";
 const admin = client.admin;
 const names = {
@@ -8,6 +15,7 @@ const names = {
   socratic_tutor: "启发辅导",
   profile_reflect: "画像反思",
   essay_grade: "作文精批",
+  embedding: "语义向量",
   variant_gen: "变式出题",
 };
 type Key = keyof typeof names;
@@ -236,7 +244,7 @@ export function Ops() {
                     "custom" | "openai-compatible" | "openai",
                   model_id: value("model"),
                   base_url: value("base"),
-                  thinking_budget: value("thinking") as
+                  thinking_budget: (value("thinking") || "off") as
                     "off" | "low" | "medium" | "high",
                   timeout_ms: Number(f.get("timeout")),
                   api_key: value("key") || undefined,
@@ -254,6 +262,38 @@ export function Ops() {
             });
           }}
         >
+          {taskKey === "embedding" && (
+            <div className="line">
+              <button
+                type="button"
+                className="soft"
+                onClick={(e) => {
+                  const fields = e.currentTarget.form!.elements;
+                  const set = (key: string, value: string) => {
+                    const el = fields.namedItem(key);
+                    if (el instanceof HTMLInputElement) el.value = value;
+                  };
+                  set(
+                    "base",
+                    "https://generativelanguage.googleapis.com/v1beta/openai/",
+                  );
+                  set("model", "gemini-embedding-2");
+                  set("key", "");
+                }}
+              >
+                <WandSparkles />
+                填入 Google 默认配置
+              </button>
+              <span>
+                轨道 B · {today?.index.embedding_model} ·{" "}
+                {today?.index.embedding_dims} 维
+                {today &&
+                  (today.index.embedding_dims !== 768 ||
+                    today.index.embedding_model !== today.index.expected) &&
+                  " · 需要重建"}
+              </span>
+            </div>
+          )}
           <div className="ops-grid">
             <label>
               服务商
@@ -276,10 +316,12 @@ export function Ops() {
               模型 ID
               <input required name="model" defaultValue={data.model_id} />
             </label>
-            <label>
-              备用模型
-              <input name="backup" defaultValue={data.fallback_model} />
-            </label>
+            {taskKey !== "embedding" && (
+              <label>
+                备用模型
+                <input name="backup" defaultValue={data.fallback_model} />
+              </label>
+            )}
             {taskKey === "vision_grade" && (
               <label>
                 独立复核模型 ID
@@ -290,14 +332,16 @@ export function Ops() {
                 />
               </label>
             )}
-            <label>
-              思考预算
-              <select name="thinking" defaultValue={data.thinking_budget}>
-                {["off", "low", "medium", "high"].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
+            {taskKey !== "embedding" && (
+              <label>
+                思考预算
+                <select name="thinking" defaultValue={data.thinking_budget}>
+                  {["off", "low", "medium", "high"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               超时（毫秒）
               <input
@@ -344,13 +388,45 @@ export function Ops() {
                   });
                   if (!r.ok)
                     throw Error("连通性测试失败，请检查模型、密钥和今日额度。");
-                  return "连接成功 · " + (await r.json()).latency_ms + " ms";
+                  return (
+                    (taskKey === "embedding"
+                      ? "连接成功 · 768 维 · "
+                      : "连接成功 · ") +
+                    (await r.json()).latency_ms +
+                    " ms"
+                  );
                 })
               }
             >
               <Activity />
               测试已保存的路由
             </button>
+            {taskKey === "embedding" && (
+              <button
+                type="button"
+                className="soft"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const response = await admin.kb.reindex.$post();
+                    if (!response.ok)
+                      throw Error("重建失败，请检查保存的路由和今日额度。");
+                    const result = await response.json();
+                    await cache.invalidateQueries({ queryKey: ["kb"] });
+                    return (
+                      "轨道 B 已重建 · " +
+                      result.model +
+                      " · " +
+                      result.count +
+                      " 条"
+                    );
+                  })
+                }
+              >
+                <RefreshCw />
+                重建轨道 B 索引
+              </button>
+            )}
           </div>
         </form>
       )}
