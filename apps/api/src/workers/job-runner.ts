@@ -18,7 +18,10 @@ export function enqueuePaper(
   const id = "paper-" + fingerprint(child + ":" + digest);
   const path = uploads.save(child, image);
   db.prepare(
-    "INSERT OR IGNORE INTO media_jobs(id,family_id,child_id,job_type,source_image_path,result_summary_json) VALUES(?,'local',?,'homework_grade',?,?)",
+    `INSERT INTO media_jobs(id,family_id,child_id,job_type,source_image_path,result_summary_json) VALUES(?,'local',?,'homework_grade',?,?)
+     ON CONFLICT(id) DO UPDATE SET status='queued',attempt_count=0,error_message=NULL,updated_at=CURRENT_TIMESTAMP,
+       result_summary_json=excluded.result_summary_json,source_image_path=excluded.source_image_path
+     WHERE media_jobs.status='failed' AND media_jobs.child_id=excluded.child_id`,
   ).run(id, child, path, JSON.stringify({ digest, progress: 5 }));
   return { jobId: id, paperId: "" };
 }

@@ -95,24 +95,55 @@ export function Ops() {
               加密快照
             </button>
           </div>
-          <div className="row">
-            <span>{today.calls} 次调用</span>
-            <span>{today.tokens} Token</span>
-            <span>
-              拦截率{" "}
-              {today.calls
-                ? Math.round((today.blocked * 100) / today.calls)
-                : 0}
-              %
-            </span>
-            <span>沙盒纠偏累计 {today.sandboxCorrections} 次</span>
-          </div>
-          {today.rows.map((r) => (
-            <p className="muted" key={r.task + r.model}>
-              {names[r.task as Key]} · {r.model} · {r.calls} 次 · 平均{" "}
-              {r.latency} ms
-            </p>
-          ))}
+          <dl className="kpis">
+            <div>
+              <dt>调用次数</dt>
+              <dd>{today.calls}</dd>
+            </div>
+            <div>
+              <dt>Token 用量</dt>
+              <dd>{today.tokens.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>拦截率</dt>
+              <dd>
+                {today.calls
+                  ? Math.round((today.blocked * 100) / today.calls)
+                  : 0}
+                %
+              </dd>
+            </div>
+            <div>
+              <dt>累计沙盒纠偏</dt>
+              <dd>{today.sandboxCorrections}</dd>
+            </div>
+          </dl>
+          <table className="usage">
+            <caption className="sr-only">今日模型用量明细</caption>
+            <thead>
+              <tr>
+                <th>场景</th>
+                <th>模型</th>
+                <th>次数</th>
+                <th>平均耗时</th>
+              </tr>
+            </thead>
+            <tbody>
+              {today.rows.map((r) => (
+                <tr key={r.task + r.model}>
+                  <th scope="row">{names[r.task as Key]}</th>
+                  <td>{r.model}</td>
+                  <td>{r.calls}</td>
+                  <td>{r.latency} ms</td>
+                </tr>
+              ))}
+              {!today.rows.length && (
+                <tr>
+                  <td colSpan={4}>今日暂无调用</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
           {!today.hasMasterSecret && (
             <p className="tip">
               设置 MASTER_SECRET 后可加密保存密钥和下载快照。

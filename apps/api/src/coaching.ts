@@ -1,5 +1,5 @@
 import { arithmetic } from "@zhiya/math-sandbox";
-import { InputError } from "../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import type { Provider } from "./provider.ts";
 
 type Question = {

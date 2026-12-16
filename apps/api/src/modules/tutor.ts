@@ -6,7 +6,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { questionRef, answerInput } from "@zhiya/shared";
 import { analyze, guide } from "../coaching.ts";
 import { grade } from "../questions.ts";
@@ -45,12 +45,13 @@ export function tutor({
             ? lastGuide(task, index)?.hint
             : item?.voice || item?.stem;
         if (!item || !text) return c.json({ error: "没有可朗读的内容" }, 404);
-        if (!speech) return c.body(null, 204);
+        if (!speech) return c.json({ fallbackText: String(text) });
         let mp3;
         try {
           mp3 = await speech(text);
         } catch {
-          return c.body(null, 204);
+          authorize(c.get("token"), child);
+          return c.json({ fallbackText: String(text) });
         }
         authorize(c.get("token"), child);
         return c.body(new Uint8Array(mp3), 200, {

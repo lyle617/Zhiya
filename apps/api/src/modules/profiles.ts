@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { DatabaseSync } from "node:sqlite";
 import type { Services } from "../context.ts";
 import type { Env } from "../middleware/auth.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { addChunk } from "./kb.ts";
 
 export type Observation = {

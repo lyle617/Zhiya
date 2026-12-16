@@ -10,17 +10,23 @@ import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { createApp } from "./workbench.ts";
 import { guard } from "./ai/tutor-agent.ts";
-import { unseal } from "./ai/router.ts";
+import { createRouter, routeSchema, unseal } from "./ai/router.ts";
 import { addChunk, search, rrf } from "./modules/kb.ts";
 import { seed } from "./context.ts";
 import { enqueueReflection } from "./modules/profiles.ts";
 
-async function mock(t: TestContext) {
+async function mock(t: TestContext, requests: string[] = []) {
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const input = JSON.parse(body);
     const content = JSON.stringify(input.messages);
+    requests.push(
+      input.messages
+        .filter((m: { role: string }) => m.role === "system")
+        .map((m: { content: string }) => m.content)
+        .join("\n"),
+    );
     if (input.model === "bad") {
       res.writeHead(503);
       res.end();
@@ -52,6 +58,7 @@ async function mock(t: TestContext) {
       );
     }
     send({ role: "assistant", content: reply });
+    if (reply.startsWith("从右")) send({ content: "接着试试" });
     const end = () => {
       send({}, "stop");
       res.end("data: [DONE]\n\n");
@@ -71,7 +78,7 @@ async function mock(t: TestContext) {
   });
   return base;
 }
-function setup(t: TestContext, base?: string) {
+function setup(t: TestContext, base?: string, verifier?: string) {
   const root = mkdtempSync(join(tmpdir(), "step3-"));
   const file = join(root, "family.db");
   const original = process.env.MASTER_SECRET;
@@ -84,6 +91,7 @@ function setup(t: TestContext, base?: string) {
             OPENAI_API_KEY: "mock",
             OPENAI_BASE_URL: base,
             OPENAI_MODEL: "mock",
+            OPENAI_VERIFIER_MODEL: verifier,
           }
         : null,
     );
@@ -131,7 +139,13 @@ test("阶段门禁：全角和等价数、低年级方程", () => {
   assert.ok(!guard("先看看个位。", "62", 2, 1).blocked);
 });
 test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", async (t) => {
-  const { req, db, child } = setup(t, await mock(t));
+  const requests: string[] = [];
+  const { req, db, child } = setup(t, await mock(t, requests));
+  await req(
+    "children/" + child + "/profile",
+    { parent_notes: "喜欢画图再思考" },
+    "PATCH",
+  );
   await req("plan", {
     child,
     key: randomUUID(),
@@ -148,6 +162,18 @@ test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", a
   const reader = response.body!.getReader();
   const first = new TextDecoder().decode((await reader.read()).value);
   assert.match(first, /先找出/);
+  const profile = db
+    .prepare("SELECT compact_summary_md FROM student_profiles WHERE child_id=?")
+    .get(child)!;
+  const item = JSON.parse(
+    String(db.prepare("SELECT items FROM tasks WHERE id=?").get(task)?.items),
+  )[0];
+  const card = JSON.parse(requests[0].slice(requests[0].indexOf('{"profile"')));
+  assert.equal(card.profile, profile.compact_summary_md);
+  assert.match(card.profile, /喜欢画图/);
+  assert.equal(card.stem, item.stem);
+  assert.equal(card.stage, 1);
+  assert.ok(card.method);
   await req(path + "interrupt", { runId, rendered: "先找出" });
   assert.equal(
     db.prepare("SELECT content FROM tutor_messages WHERE interrupted=1").get()
@@ -158,7 +184,17 @@ test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", a
     runId: randomUUID(),
     prompt: "追问测试",
   });
-  assert.match(await follow.text(), /从右往左/);
+  const streamed = await follow.text();
+  assert.match(streamed, /从右往左[\s\S]*接着试试[\s\S]*event: done/);
+  assert.match(requests[1], /先找出/);
+  assert.equal(
+    db
+      .prepare(
+        "SELECT block_reason FROM ai_telemetry_logs ORDER BY rowid DESC LIMIT 1",
+      )
+      .get()?.block_reason,
+    null,
+  );
   await req(path + "suspend", {});
   assert.equal(
     (await (await req("tutor/sessions", { task, index: 0 })).json()).sid,
@@ -171,7 +207,11 @@ test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", a
   );
 });
 test("异步双读、重复页复用、僵尸任务恢复", async (t) => {
-  const { req, db, child, restart, tick } = setup(t, await mock(t));
+  const { req, db, child, restart, tick } = setup(
+    t,
+    await mock(t),
+    "independent",
+  );
   const body = { child, kind: "photo", image: "data:image/png;base64,YQ==" };
   const { jobId } = await (await req("photo", body)).json();
   assert.ok(jobId);
@@ -190,6 +230,26 @@ test("异步双读、重复页复用、僵尸任务恢复", async (t) => {
       .answer,
     "12",
   );
+});
+test("同模型仅识读一次，失败图片重传复用任务并恢复排队", async (t) => {
+  const calls: string[] = [];
+  const { req, db, child, tick } = setup(t, await mock(t, calls), "mock");
+  const body = { child, kind: "photo", image: "data:image/png;base64,YQ==" };
+  const { jobId } = await (await req("photo", body)).json();
+  db.prepare(
+    "UPDATE media_jobs SET status='failed',attempt_count=3,error_message='timeout' WHERE id=?",
+  ).run(jobId);
+  assert.equal((await (await req("photo", body)).json()).jobId, jobId);
+  const job = db.prepare("SELECT * FROM media_jobs WHERE id=?").get(jobId)!;
+  assert.equal(job.status, "queued");
+  assert.equal(job.attempt_count, 0);
+  assert.equal(job.error_message, null);
+  await tick();
+  assert.equal(
+    (await (await req("media-jobs/" + jobId)).json()).status,
+    "done",
+  );
+  assert.equal(calls.length, 1);
 });
 test("家庭画像证据、校准和连续三次成功后归档", async (t) => {
   const { req, db, child, tick } = setup(t);
@@ -242,6 +302,14 @@ test("FTS5 和 int8 向量的 RRF 排名与孩子、年级隔离", (t) => {
   assert.ok(
     search(seed, 2, "进位加法").some((r) => r.track === "pedagogy_playbook"),
   );
+  for (let i = 0; i < 22; i++)
+    addChunk(db, false, child, "personal_memory", "记录" + i, "进位加法" + i);
+  const local = { db, native: false };
+  const recent = search(local, 2, "", child);
+  assert.equal(recent.length, 20);
+  assert.equal(recent[0].title, "记录21");
+  assert.equal(search(local, 2, "进位加法", child).length, 10);
+  assert.equal(search(local, 2, "进位加法", child, 5).length, 5);
   assert.throws(() => seed.db.exec("DELETE FROM kb_chunks"));
 });
 test("路由密钥加密、故障切换、日额度熔断、快照解密校验", async (t) => {
@@ -334,4 +402,23 @@ test("向量扩展恢复时为降级期间的内容补建索引", async (t) => {
     query: "口诀乘法",
   });
   assert.equal((await response.json()).items[0].title, "乘法口诀");
+});
+
+test("更新路由后立即使用新密钥，缺少主密钥时明确报错", (t) => {
+  const { db } = setup(t);
+  const router = createRouter(db);
+  const key = "vision_grade";
+  const config = routeSchema.parse({
+    provider_type: "custom",
+    model_id: "mock",
+    base_url: "https://example.invalid/v1",
+    api_key: "first",
+  });
+  router.save(key, config);
+  assert.equal(router.connect(key).options.apiKey, "first");
+  assert.equal(router.connect(key).options.apiKey, "first");
+  router.save(key, { ...config, api_key: "second" });
+  assert.equal(router.connect(key).options.apiKey, "second");
+  delete process.env.MASTER_SECRET;
+  assert.throws(() => createRouter(db).connect(key), /MASTER_SECRET/);
 });

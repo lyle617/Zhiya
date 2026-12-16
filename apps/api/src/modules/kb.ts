@@ -6,7 +6,7 @@ import { embed, indexChunk } from "@zhiya/data-packs";
 import { seed, courses, type Services } from "../context.ts";
 import type { Env } from "../middleware/auth.ts";
 import { reviewPhoto } from "../provider.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 
 export function termsFor(
   db: DatabaseSync,
@@ -81,6 +81,8 @@ export function search(
   grade: number,
   query: string,
   child?: string,
+  limit = child && !query.trim() ? 20 : 10,
+  queryEmbedding: (term: string) => Int8Array = embed,
 ) {
   const where =
     "c.grade_min<=? AND c.grade_max>=?" +
@@ -89,6 +91,24 @@ export function search(
       : "");
   const params = child ? [grade, grade, child] : [grade, grade];
   const term = query.trim();
+  const take = Math.max(1, Math.min(40, Math.floor(limit)));
+  if (child && !term) {
+    return db
+      .prepare(
+        "SELECT id,node_id,title,content,kb_track FROM kb_chunks c WHERE " +
+          where +
+          " ORDER BY c.created_at DESC,c.rowid DESC LIMIT ?",
+      )
+      .all(...params, take)
+      .map((r) => ({
+        id: String(r.id),
+        node: String(r.node_id || ""),
+        title: String(r.title),
+        content: String(r.content),
+        track: String(r.kb_track),
+        score: 0,
+      }));
+  }
   const lexical =
     term.length >= 3
       ? "SELECT c.rowid FROM kb_chunks c JOIN kb_fts ON kb_fts.rowid=c.rowid WHERE " +
@@ -104,7 +124,7 @@ export function search(
       term.length >= 3 ? '"' + term.replaceAll('"', '""') + '"' : term,
     )
     .map((r) => Number(r.rowid));
-  const vector = embed(term);
+  const vector = queryEmbedding(term);
   const ranked = native
     ? db
         .prepare(
@@ -112,7 +132,10 @@ export function search(
             where +
             " ORDER BY score DESC LIMIT 40",
         )
-        .all(Buffer.from(vector.buffer), ...params)
+        .all(
+          Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength),
+          ...params,
+        )
         .map((r) => ({ id: Number(r.rowid), score: Number(r.score) }))
     : db
         .prepare(
@@ -149,7 +172,7 @@ export function search(
       };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+    .slice(0, take);
 }
 export function kb({ db, native, provider, authorize, transaction }: Services) {
   const child = z.object({ cid: z.string().uuid() });
@@ -163,11 +186,12 @@ export function kb({ db, native, provider, authorize, transaction }: Services) {
         z.object({
           track: z.enum(["A", "B"]),
           query: z.string().trim().max(120),
+          limit: z.number().int().min(1).max(40).optional(),
         }),
       ),
       (c) => {
         const { cid } = c.req.valid("param"),
-          { track, query } = c.req.valid("json");
+          { track, query, limit } = c.req.valid("json");
         const grade = db
           .prepare("SELECT grade FROM children WHERE id=?")
           .get(cid)?.grade;
@@ -175,8 +199,8 @@ export function kb({ db, native, provider, authorize, transaction }: Services) {
         return c.json({
           items:
             track === "A"
-              ? search(seed, Number(grade), query)
-              : search({ db, native }, Number(grade), query, cid),
+              ? search(seed, Number(grade), query, undefined, limit)
+              : search({ db, native }, Number(grade), query, cid, limit),
         });
       },
     )

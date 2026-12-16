@@ -152,6 +152,8 @@ test("六年级、多孩隔离、互动判分、重复请求和三态 FSRS", asy
   const submit = { id: round.id, answer: "2...7" };
   const result = await (await request("drills/submit", submit)).json();
   assert.equal(result.errorTag, "math.remainder_ge_divisor");
+  assert.equal(result.answer, "3...2");
+  assert.match(result.briefTip, /余数必须比除数小/);
   assert.equal(result.state, "red_bud");
   assert.deepEqual(
     await (await request("drills/submit", submit)).json(),
@@ -187,4 +189,44 @@ test("六年级、多孩隔离、互动判分、重复请求和三态 FSRS", asy
     db.prepare("SELECT count(*) n FROM fsrs_review_logs").get()?.n,
     3,
   );
+});
+
+test("语文闯关优先使用本课校准词表，高年级无教材也可选答", async (t) => {
+  const { request } = fixture(t);
+  const child = (await (await request("state", {})).json()).childId;
+  const book = await (await request("courses?childId=" + child)).json();
+  const unit = book.courses.find(
+    (c: { subject: string }) => c.subject === "语文",
+  ).id;
+  const calibrated = await request("children/" + child + "/kb/calibrate", {
+    unit,
+    words: ["森林"],
+  });
+  assert.equal(calibrated.status, 200);
+  await request("switch", { child, pin: "123456" });
+  const type = "cn.word_to_pinyin";
+  const round = await (
+    await request("drills/generate", { type, unit, seed: 0 })
+  ).json();
+  assert.match(round.stem, /森林/);
+  assert.equal(round.answer, undefined);
+  assert.ok(round.options.includes("sēn lín"));
+  for (const grade of [3, 4, 5, 6]) {
+    await request("unlock", { pin: "123456" });
+    const kid = await (
+      await request("profile", {
+        name: "小乐",
+        grade,
+        term: "上",
+        minutes: 15,
+        interests: "",
+      })
+    ).json();
+    assert.equal((await request("switch", { child: kid.id })).status, 200);
+    for (const type of ["cn.word_to_pinyin", "cn.pinyin_to_word"]) {
+      const q = await (await request("drills/generate", { type })).json();
+      assert.equal(new Set(q.options).size, 4);
+      assert.equal(q.answer, undefined);
+    }
+  }
 });

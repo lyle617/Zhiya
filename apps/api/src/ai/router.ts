@@ -15,7 +15,7 @@ import {
 } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { dayOf } from "../growth.ts";
 
 export const taskKeys = [
@@ -86,6 +86,39 @@ const prompts = {
 };
 export function createRouter(db: DatabaseSync, env: Env = {}) {
   const secret = process.env.MASTER_SECRET;
+  const keys = new Map<
+    TaskKey,
+    { updated: string; token: string; address: string; value: string }
+  >();
+  function decrypted(
+    key: TaskKey,
+    saved: Record<string, unknown>,
+    address: string,
+  ) {
+    if (!secret)
+      throw new InputError("已有加密路由，请设置 MASTER_SECRET 后再使用。");
+    const updated = String(saved.updated_at);
+    const token = String(saved.encrypted_api_key);
+    const cached = keys.get(key);
+    if (
+      cached &&
+      cached.updated === updated &&
+      cached.token === token &&
+      cached.address === address
+    )
+      return cached.value;
+    try {
+      const value = unseal(
+        secret,
+        Buffer.from(token, "base64"),
+        key + "|" + address,
+      ).toString();
+      keys.set(key, { updated, token, address, value });
+      return value;
+    } catch {
+      throw new InputError("密钥解密失败，请检查 MASTER_SECRET。");
+    }
+  }
   const row = (key: TaskKey) =>
     db.prepare("SELECT * FROM ai_route_configs WHERE task_key=?").get(key);
   function settings(key: TaskKey) {
@@ -133,6 +166,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
       token,
       JSON.stringify({ model: data.fallback_model }),
     );
+    keys.delete(key);
     return settings(key);
   }
   const limit = (name: string) =>
@@ -223,6 +257,15 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
       },
     };
   }
+  function hasVerifier(key: TaskKey) {
+    const config = settings(key);
+    return (
+      config.configured &&
+      !config.encrypted &&
+      !!env.OPENAI_VERIFIER_MODEL &&
+      env.OPENAI_VERIFIER_MODEL !== config.model_id
+    );
+  }
   function connect(key: TaskKey, backup = false, verify = false) {
     const config = settings(key);
     if (!config.configured) throw new InputError("该场景尚未配置 AI。");
@@ -233,11 +276,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
         ? env.OPENAI_VERIFIER_MODEL || config.model_id
         : config.model_id;
     const apiKey = saved
-      ? unseal(
-          secret || "",
-          Buffer.from(String(saved.encrypted_api_key), "base64"),
-          key + "|" + config.base_url,
-        ).toString()
+      ? decrypted(key, saved, config.base_url)
       : verify
         ? env.OPENAI_VERIFIER_API_KEY || env.OPENAI_API_KEY
         : env.OPENAI_API_KEY;
@@ -280,7 +319,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
   }
   async function complete(key: TaskKey, context: Context, verify = false) {
     const fallback = settings(key).fallback_model;
-    for (const backup of fallback ? [false, true] : [false]) {
+    for (const backup of fallback && !verify ? [false, true] : [false]) {
       const { models, model, options, timeout } = connect(key, backup, verify);
       const attempt = start(key, model.id);
       let result: AssistantMessage | undefined;
@@ -361,6 +400,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
     ask,
     mark,
     call,
+    hasVerifier,
     available: (key: TaskKey) => settings(key).configured,
   };
 }

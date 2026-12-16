@@ -5,7 +5,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { registry } from "@zhiya/practice-plugins";
 import { fingerprint } from "../questions.ts";
 import { plan } from "@zhiya/shared";
@@ -51,12 +51,15 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
             const seed =
               Number.parseInt(fingerprint(data.key).slice(0, 6), 16) + i;
             const expression =
-              p.grade === 1
-                ? (seed % 7) + 3 + "+" + (((seed + 3) % 8) + 1)
-                : lesson?.id === "cnm_p039"
-                  ? i + 1 + "×" + ((seed % 5) + 2)
-                  : (seed % 42) + 10 + "+28";
-            const q = plugin.generate({ expression, seed });
+              lesson?.id === "cnm_p039"
+                ? i + 1 + "×" + ((seed % 5) + 2)
+                : undefined;
+            const q = plugin.generate({
+              grade: p.grade,
+              term: p.term,
+              expression,
+              seed,
+            });
             return {
               ...q,
               subject: "数学",

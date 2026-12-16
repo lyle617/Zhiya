@@ -125,7 +125,12 @@ export function DrillLinks() {
 }
 
 type Round = Awaited<ReturnType<typeof generateDrill>>;
-type Result = { selected: string; correct: boolean };
+type Result = {
+  selected: string;
+  correct: boolean;
+  answer: string;
+  briefTip: string;
+};
 export function Drills({
   type,
   lessons,
@@ -151,7 +156,7 @@ export function Drills({
     let active = true;
     show(undefined);
     fail("");
-    const pool = lessons.filter((u) => u.words >= 3);
+    const pool = lessons.filter((u) => u.words > 0);
     const unit = pool.length
       ? pool[(seed + index) % pool.length].id
       : undefined;
@@ -183,7 +188,7 @@ export function Drills({
     fail("");
     try {
       const result = await submitDrill(round.id, answer);
-      setFeedback({ correct: result.correct, selected: answer });
+      setFeedback({ ...result, selected: answer });
       if (!result.correct) save((list) => [...list, round]);
     } catch (e) {
       fail((e as Error).message);
@@ -230,18 +235,16 @@ export function Drills({
             <div className="options">
               {round.options.map((o) => {
                 const selected = feedback?.selected === o;
-                if (feedback && !feedback.correct && !selected) return null;
+                const right = feedback?.answer === o;
                 return (
                   <button
                     key={o}
                     disabled={busy || !!feedback}
                     aria-pressed={selected}
-                    className={
-                      selected ? (feedback.correct ? "right" : "wrong") : ""
-                    }
+                    className={right ? "right" : selected ? "wrong" : ""}
                     onClick={() => submit(o)}
                   >
-                    {selected && feedback.correct && <Check />}
+                    {right && <Check aria-label="正确项" size={18} />}
                     {o}
                   </button>
                 );
@@ -249,11 +252,7 @@ export function Drills({
             </div>
             {feedback && (
               <p className={feedback.correct ? "success" : "tip"} role="status">
-                {feedback.correct
-                  ? "答对了！"
-                  : type === "math.calc_choice"
-                    ? "再看运算符号，想一想先算哪一步。"
-                    : "慢慢读一遍，留意声母、韵母和声调。"}
+                {feedback.briefTip}
               </p>
             )}
             {feedback && !feedback.correct && (

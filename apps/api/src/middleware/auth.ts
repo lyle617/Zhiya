@@ -11,7 +11,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { pin, errorCodes } from "@zhiya/shared";
 import type { DatabaseSync } from "node:sqlite";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 export type Env = { Variables: { child: string | null; token: string } };
 type Session = { child: string | null; expires: number };
 export function auth(db: DatabaseSync) {

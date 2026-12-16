@@ -43,6 +43,13 @@ function removePencil({ data, width, height }: ImageData) {
         }
     }
 }
+function annotationKind(line: string) {
+  const label = line.split(/[：:]/, 1)[0];
+  if (/启发|提问|思考/.test(label)) return "question";
+  if (/修改|错别字|建议|改进/.test(label)) return "revision";
+  if (/亮点|好句|鼓励|优点/.test(label)) return "praise";
+  return "";
+}
 export function PhotoTool({
   kind,
   child,
@@ -317,7 +324,10 @@ export function PhotoTool({
                     .trim()
                     .split(/\n+/)
                     .map((line, i) => (
-                      <div className="annotation" key={i}>
+                      <div
+                        className={"annotation " + annotationKind(line)}
+                        key={i}
+                      >
                         {line.replace(/\*\*/g, "")}
                       </div>
                     ))
@@ -372,10 +382,14 @@ export function PhotoTool({
 }
 
 export function Receipt({
+  name,
+  today,
   task,
   remove,
   retry,
 }: {
+  name: string;
+  today: string;
   task: Task;
   remove: () => void;
   retry: (index: number) => void;
@@ -420,8 +434,8 @@ export function Receipt({
             {task.title} · {task.kind === "dictation" ? "听写练习" : "巩固练习"}
           </h2>
           <p className="line">
-            <span>姓名　__________</span>
-            <span>日期　__________</span>
+            <span>姓名　{name}</span>
+            <span>日期　{today}</span>
           </p>
           {task.items.map((item, i) => (
             <div className="print-row" key={i}>

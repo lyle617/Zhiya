@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registry } from "./index.ts";
+import { verify } from "@zhiya/math-sandbox";
+import { registry, briefTips } from "./index.ts";
 test("同步词表与算术插件判分，选项唯一，保留错因", () => {
   assert.equal(registry.size, 3);
   for (const p of registry.values()) {
@@ -27,4 +28,42 @@ test("同步词表与算术插件判分，选项唯一，保留错因", () => {
     calc.generate({ expression: "30+20" }).errors["5"],
     "math.missing_zero",
   );
+});
+
+test("拼音使用标准声调符号，单词表也有四个不同选项", () => {
+  const plugin = registry.get("cn.word_to_pinyin")!;
+  assert.equal(plugin.generate({ words: ["森林"] }).answer, "sēn lín");
+  for (let grade = 1; grade <= 6; grade++) {
+    for (let seed = 0; seed < 8; seed++)
+      assert.equal(new Set(plugin.generate({ grade, seed }).options).size, 4);
+  }
+  for (const word of ["森林", "朋友", "绿", "的"]) {
+    const q = plugin.generate({ words: [word] });
+    assert.doesNotMatch(q.stem, /数字表示声调/);
+    assert.doesNotMatch(q.options.join(" "), /[0-9]/);
+    assert.equal(new Set(q.options).size, 4);
+  }
+});
+test("分年级动态计算，进退位、乘除、混合及带余除法由沙盒复核", () => {
+  const calc = registry.get("math.calc_choice")!;
+  for (let grade = 1; grade <= 6; grade++) {
+    const stems = new Set<string>();
+    for (let seed = 0; seed < 120; seed++) {
+      const q = calc.generate({ grade, seed, term: "下" });
+      stems.add(q.stem);
+      assert.equal(new Set(q.options).size, 4);
+      assert.ok(
+        verify(q.stem.split("＝")[0], q.answer).correct,
+        q.stem + q.answer,
+      );
+      for (const tag of Object.values(q.errors)) assert.ok(briefTips[tag]);
+    }
+    const all = [...stems].join(" ");
+    assert.ok(stems.size > 12);
+    assert.match(all, /\+/);
+    assert.match(all, /-/);
+    if (grade === 1) assert.doesNotMatch(all, /[×÷]/);
+    if (grade >= 2) assert.match(all, /÷\d+＝（商和余数）/);
+    if (grade >= 3) assert.match(all, /\+\d+×/);
+  }
 });

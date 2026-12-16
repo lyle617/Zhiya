@@ -409,3 +409,15 @@ export const drillRounds = sqliteTable(
   },
   (t) => [index("idx_rounds_child").on(t.childId, t.startedAt)],
 );
+
+export const reflectionStreaks = sqliteTable(
+  "reflection_streaks",
+  {
+    childId: text("child_id").references(() => children.id, {
+      onDelete: "cascade",
+    }),
+    topic: text("topic"),
+    wins: integer("wins").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.childId, t.topic] })],
+);

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { fingerprint, grade } from "./questions.ts";
 import { arithmetic, verify, normalize } from "@zhiya/math-sandbox";
 import { Box2D as box } from "@zhiya/shared";
-import { InputError } from "../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { reviewPhoto, type Provider } from "./provider.ts";
 
 const reading = z.object({
@@ -126,7 +126,7 @@ export async function readPaper(
     throw new InputError("整页识读未完成，请重新拍照或手动录入。");
   });
   progress?.();
-  const second = provider.available("vision_grade")
+  const second = provider.hasVerifier("vision_grade")
     ? await read(provider, image, grade, true).catch(() => [])
     : [];
   return reconcile(first, second);

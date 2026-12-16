@@ -1,5 +1,5 @@
 import { useView } from "./api";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
 import type { PaperLine } from "../../api/src/paper";
 import {
@@ -46,6 +46,7 @@ export function Paper({
   finish: (s: string) => void;
 }) {
   const [id, setId] = useState(() => page || crypto.randomUUID());
+  const cropFiles = useRef(new Map<string, string>());
   const [version, setVersion] = useState(0);
   const [image, show] = useState("");
   const [rows, setRows] = useState<PaperLine[]>([]);
@@ -115,6 +116,7 @@ export function Paper({
           reader.onload = () => show(String(reader.result));
           reader.readAsDataURL(blob);
         }
+        cropFiles.current = new Map(p.crops.map((c) => [c.box, c.file]));
         setVersion(p.version);
         setRows(p.rows);
         select(
@@ -168,6 +170,7 @@ export function Paper({
       const node = document.createElement("canvas");
       await openImage(file, node);
       show(node.toDataURL("image/jpeg", 0.9));
+      cropFiles.current.clear();
       setRows([]);
       select(0);
       setId(crypto.randomUUID());
@@ -211,6 +214,12 @@ export function Paper({
         const canvas = document.createElement("canvas");
         for (const [i, row] of rows.entries()) {
           if (!row.box || row.archived) continue;
+          const key = JSON.stringify(row.box);
+          const cached = cropFiles.current.get(key);
+          if (cached) {
+            crops[i] = cached;
+            continue;
+          }
           const [x, y, w, h] = row.box;
           const sx = original.naturalWidth / 100,
             sy = original.naturalHeight / 100;
@@ -222,6 +231,7 @@ export function Paper({
             kind: "crop",
             image: canvas.toDataURL("image/jpeg", 0.9),
           });
+          cropFiles.current.set(key, result.file);
           crops[i] = result.file;
         }
       }
@@ -330,7 +340,9 @@ export function Paper({
                 visible.includes(i) && (
                   <div
                     key={i}
-                    className={"mark " + mark(r)}
+                    className={
+                      "mark " + mark(r) + (r.box[1] < 6 ? " mark-inset" : "")
+                    }
                     style={{
                       left: r.box[0] + "%",
                       top: r.box[1] + "%",
@@ -351,6 +363,18 @@ export function Paper({
             )}
           </div>
           <div className="stack sheet">
+            {row && (
+              <p className="selected-question" role="status">
+                已选第 {row.number} 题 ·{" "}
+                {row.archived
+                  ? "已归档"
+                  : row.status === "ignore"
+                    ? "已忽略"
+                    : row.status === "pending"
+                      ? "待核对"
+                      : result(row)}
+              </p>
+            )}
             <label>
               整页课次
               <select

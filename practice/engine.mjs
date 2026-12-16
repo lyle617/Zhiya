@@ -1,5 +1,7 @@
 import {bank, arithmetic, fingerprint} from './bank.mjs'
 import {randomInt} from 'node:crypto'
+import {InputError} from '../packages/shared/src/index.ts'
+export {InputError}
 
 export const scenes={sync:'教材同步',mistake:'错题追练',transfer:'举一反三',weak:'薄弱强化',unit:'单元小测',print:'周末巩固卷'}
 const goals={
@@ -7,7 +9,6 @@ const goals={
   transfer:'保留核心方法，换数字、提问方式和生活场景。',weak:'先练前置小步，再练完整目标。',
   unit:'覆盖本单元多个目标，每道题标记其目标编号。',print:'适合纸笔独立完成，优先复习错因，避免重复。'
 }
-export class InputError extends Error{}
 export function publicItem(q){
   return {stem:q.stem,type:q.type,options:q.options,level:q.level,source:q.source,unit:q.unit,repeated:q.repeated}
 }

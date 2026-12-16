@@ -11,7 +11,7 @@ import {
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 export function createUploads(filename: string) {
   const temporary = filename === ":memory:";
   const root = temporary

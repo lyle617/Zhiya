@@ -67,11 +67,6 @@ export function Settings({
     original.filter((x) => !themes.includes(x)).join("、"),
   );
   const interests = [...tags, custom.trim()].filter(Boolean).join("、");
-  const records =
-    tasks
-      ?.flatMap((t) => t.progress)
-      .filter((p) => p.at >= Date.now() - 7 * 86400000) ?? [];
-  const pending = records.filter((p) => !p.correct && !p.correction).length;
   return (
     <div className={tasks ? "columns profile-layout" : ""}>
       <form
@@ -176,10 +171,9 @@ export function Settings({
           保存档案
         </button>
       </form>
-      {tasks && (
+      {tasks && profile && (
         <div className="stack">
-          {profile && <Evidence child={profile.id} />}
-          <aside className="profile-summary stack">
+          <Evidence key={profile.id} child={profile.id}>
             <h2>
               <Sparkles />
               伴学画像预览
@@ -194,25 +188,7 @@ export function Settings({
                 护眼 {minutes} 分钟
               </span>
             </div>
-            <div>
-              <small>兴趣和讲解偏好</small>
-              <p>{interests || "待补充"}</p>
-            </div>
-            <div>
-              <small>近七天学情</small>
-              <p>
-                {records.length
-                  ? "已作答 " +
-                    records.length +
-                    " 题，首答错误 " +
-                    records.filter((p) => !p.correct).length +
-                    " 题，待订正 " +
-                    pending +
-                    " 题"
-                  : "还没有练习记录"}
-              </p>
-            </div>
-          </aside>
+          </Evidence>
         </div>
       )}
     </div>

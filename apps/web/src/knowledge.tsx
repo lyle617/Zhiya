@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Camera,
@@ -11,7 +11,13 @@ import {
 import { cache, client, type Course } from "./api";
 import { openImage } from "./paper";
 const children = client.children[":cid"];
-export function Evidence({ child }: { child: string }) {
+export function Evidence({
+  child,
+  children: header,
+}: {
+  child: string;
+  children: ReactNode;
+}) {
   const param = { cid: child };
   const [notes, setNotes] = useState<string>();
   const [error, fail] = useState("");
@@ -48,71 +54,80 @@ export function Evidence({ child }: { child: string }) {
   }
   const data = profile.data;
   return (
-    <section className="sheet stack">
-      <h2>
-        <FileCheck />
-        学习观察与校准
-      </h2>
-      {data && (
-        <>
-          <ul className="observations">
-            {data.evidences.map((e) => (
-              <li key={e.id}>
-                <b>{e.label}</b>
-                <small>
-                  {e.refs.length} 条依据 · 置信度{" "}
-                  {Math.round(e.confidence * 100)}%
-                </small>
-                <details>
-                  <summary>证据来源</summary>
-                  {e.refs.map((ref) => (
-                    <p key={ref}>{ref}</p>
-                  ))}
-                </details>
-                <div className="row">
-                  <button
-                    className="soft"
-                    aria-pressed={e.status === "confirmed"}
-                    onClick={() => save(e.id)}
-                  >
-                    <Check />
-                    准确
-                  </button>
-                  <button
-                    className="soft"
-                    onClick={() => save(e.id, "rejected")}
-                  >
-                    <X />
-                    忽略
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {!data.evidences.length && <p className="muted">暂无待核对的观察</p>}
-          <label>
-            家长备注
-            <textarea
-              value={notes ?? data.parent_notes}
-              maxLength={500}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </label>
-          <button
-            className="soft"
-            disabled={notes === undefined}
-            onClick={() => save()}
-          >
-            保存备注
-          </button>
-          <h2>当前辅导摘要</h2>
-          <p className="summary-preview">{data.compact_summary_md}</p>
-        </>
-      )}
-      {(error || profile.error) && (
-        <p role="alert">{error || profile.error?.message}</p>
-      )}
-    </section>
+    <>
+      <section className="sheet stack">
+        <h2>
+          <FileCheck />
+          学习观察与校准
+        </h2>
+        {data && (
+          <>
+            <ul className="observations">
+              {data.evidences.map((e) => (
+                <li key={e.id}>
+                  <b>{e.label}</b>
+                  <small>
+                    {e.refs.length} 条依据 · 置信度{" "}
+                    {Math.round(e.confidence * 100)}%
+                  </small>
+                  <details>
+                    <summary>证据来源</summary>
+                    {e.refs.map((ref) => (
+                      <p key={ref}>{ref}</p>
+                    ))}
+                  </details>
+                  <div className="row">
+                    <button
+                      className="soft"
+                      aria-pressed={e.status === "confirmed"}
+                      onClick={() => save(e.id)}
+                    >
+                      <Check />
+                      准确
+                    </button>
+                    <button
+                      className="soft"
+                      onClick={() => save(e.id, "rejected")}
+                    >
+                      <X />
+                      忽略
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {!data.evidences.length && (
+              <p className="muted">暂无待核对的观察</p>
+            )}
+            <label>
+              家长备注
+              <textarea
+                value={notes ?? data.parent_notes}
+                maxLength={500}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </label>
+            <button
+              className="soft"
+              disabled={notes === undefined}
+              onClick={() => save()}
+            >
+              保存备注
+            </button>
+          </>
+        )}
+        {(error || profile.error) && (
+          <p role="alert">{error || profile.error?.message}</p>
+        )}
+      </section>
+      <aside className="profile-summary stack">
+        {header}
+        <p className="summary-preview">
+          {data?.compact_summary_md ??
+            (profile.isError ? "摘要暂不可用" : "正在加载…")}
+        </p>
+      </aside>
+    </>
   );
 }
 export function Knowledge({
@@ -177,8 +192,11 @@ export function Knowledge({
       )}
       {search.error && <p role="alert">{search.error.message}</p>}
       {search.data?.items.map((item) => (
-        <article key={item.id}>
-          <h2>{item.title}</h2>
+        <article className="sheet stack" key={item.id}>
+          <div className="row">
+            <span className={"pill source-" + track}>轨道 {track}</span>
+            <h2>{item.title}</h2>
+          </div>
           <p>{item.content}</p>
           {courses.some((u) => u.id === item.node) && (
             <button className="link" onClick={() => open("sync:" + item.node)}>

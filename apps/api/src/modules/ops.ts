@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import type { Services } from "../context.ts";
 import { seal, routeSchema, taskKeys } from "../ai/router.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 
 const task = z.object({ taskKey: z.enum(taskKeys) });
 const digest = (data: Buffer) =>

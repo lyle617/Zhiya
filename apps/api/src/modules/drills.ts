@@ -5,9 +5,10 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
-import { registry, type Payload } from "@zhiya/practice-plugins";
-import { PracticePluginMeta } from "@zhiya/shared";
+import { InputError, PracticePluginMeta } from "@zhiya/shared";
+import { termsFor } from "./kb.ts";
+import { registry, type Payload, briefTips } from "@zhiya/practice-plugins";
+
 import { review, dueCards } from "../db/reviews.ts";
 const generate = z.object({
   childId: z.string().uuid().optional(),
@@ -89,26 +90,27 @@ export function drills({ db, transaction, scope }: Services) {
           .get(input.mistakeId, child);
         payload = JSON.parse(String(mistake?.drill_payload_json));
       } else {
-        const unit = courses.find(
-          (u: any) =>
-            u.subject === "语文" &&
-            u.grade === p.grade &&
-            u.term === p.term &&
-            u.terms?.length >= 3 &&
-            (!input.unit || input.unit === u.id),
-        );
+        let words: string[] = [];
+        if (plugin.subject === "语文") {
+          for (const unit of courses) {
+            if (
+              unit.subject !== "语文" ||
+              unit.grade !== p.grade ||
+              unit.term !== p.term ||
+              (input.unit && input.unit !== unit.id)
+            )
+              continue;
+            words = termsFor(db, child, unit);
+            if (words.length) break;
+          }
+        }
         const seed = input.seed ?? Math.floor(Math.random() * 10000);
-        const expression =
-          input.expression ??
-          (p.grade === 1
-            ? (seed % 7) + 3 + "+" + (((seed + 3) % 9) + 1)
-            : input.remainder
-              ? "17÷5"
-              : (seed % 42) + 10 + "+28");
         try {
           payload = plugin.generate({
-            words: unit?.terms,
-            expression,
+            words,
+            grade: p.grade,
+            term: p.term,
+            expression: input.expression,
             remainder: input.remainder,
             seed,
           });
@@ -154,14 +156,24 @@ export function drills({ db, transaction, scope }: Services) {
             "SELECT result_json,answer FROM drill_rounds WHERE id=? AND child_id=?",
           )
           .get(input.id, child);
+        function feedback(result: {
+          correct: boolean;
+          mistakeId: string | null;
+          errorTag?: string;
+          state?: string;
+        }) {
+          return {
+            ...result,
+            answer: payload.answer,
+            briefTip: result.correct
+              ? "答对了！"
+              : (briefTips[result.errorTag ?? ""] ??
+                "再看一遍题目中的关键条件。"),
+          };
+        }
         if (existing?.result_json)
           return existing.answer === input.answer
-            ? c.json(
-                JSON.parse(String(existing.result_json)) as {
-                  correct: boolean;
-                  mistakeId: string | null;
-                },
-              )
+            ? c.json(feedback(JSON.parse(String(existing.result_json))))
             : c.json({ error: "已经提交" }, 409);
         const verdict = plugin.verify(payload, input.answer);
         let mistakeId = row.mistakeId;
@@ -220,7 +232,7 @@ export function drills({ db, transaction, scope }: Services) {
             : plugin.subject + "练习待加强",
           detail: payload.stem + " " + (verdict.errorTag || ""),
         });
-        const result = { ...verdict, mistakeId, state };
+        const result = feedback({ ...verdict, mistakeId, state });
         db.prepare(
           "UPDATE drill_rounds SET answer=?,result_json=? WHERE id=? AND child_id=?",
         ).run(input.answer, JSON.stringify(result), input.id, child);

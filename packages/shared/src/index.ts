@@ -111,3 +111,5 @@ export const answerInput = z.object({
   value: z.string().trim().min(1).max(80),
 });
 export const pin = z.string().regex(/^\d{6}$/);
+
+export class InputError extends Error {}

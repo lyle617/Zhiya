@@ -7,7 +7,7 @@ import {
 } from "@zhiya/fsrs-engine";
 import type { DatabaseSync } from "node:sqlite";
 import { dayOf } from "../growth.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 
 export function review(
   db: DatabaseSync,

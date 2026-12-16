@@ -11,8 +11,13 @@ export async function suspendActive() {
 }
 export function Coach({ task, index }: { task: string; index: number }) {
   const [sid, setSid] = useState("");
-  const [message, show] = useState("");
+  const [messages, update] = useState<{ role: string; text: string }[]>([]);
+  const log = useRef<HTMLDivElement>(null);
   const [busy, wait] = useState(false);
+  const message = messages.findLast((m) => m.role === "assistant")?.text;
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, busy]);
   const [question, ask] = useState("");
   const [editing, edit] = useState(false);
   const [error, fail] = useState("");
@@ -32,7 +37,7 @@ export function Coach({ task, index }: { task: string; index: number }) {
         const data = await r.json();
         if (live) {
           setSid(data.sid);
-          show(data.text);
+          update(data.messages);
           added(!!data.anchor.extra);
         }
       })
@@ -76,7 +81,11 @@ export function Coach({ task, index }: { task: string; index: number }) {
     wait(true);
     edit(false);
     ask("");
-    show("");
+    update((old) => [
+      ...old.slice(-6),
+      { role: "user", text: prompt },
+      { role: "assistant", text: "" },
+    ]);
     fail("");
     try {
       const response = await endpoint.stream.$post(
@@ -101,7 +110,8 @@ export function Coach({ task, index }: { task: string; index: number }) {
           if (data.runId !== run.runId) continue;
           if (frame.includes("event: delta")) {
             run.rendered += data.text;
-            show(run.rendered);
+            const text = run.rendered;
+            update((old) => [...old.slice(0, -1), { role: "assistant", text }]);
           }
           if (frame.includes("event: failed")) fail(data.text);
           if (frame.includes("event: done") && data.text) {
@@ -120,7 +130,7 @@ export function Coach({ task, index }: { task: string; index: number }) {
     }
   }
   return (
-    <section className="coach">
+    <div>
       <div className="row">
         <button
           className="soft"
@@ -146,7 +156,16 @@ export function Coach({ task, index }: { task: string; index: number }) {
           ✋ 打断并追问
         </button>
       </div>
-      {(message || busy) && <p role="status">{message || "小芽正在思考…"}</p>}
+      <div className="conversation" ref={log} role="log" aria-label="本题对话">
+        {messages.map((m, i) =>
+          m.text ? (
+            <p className={"bubble " + m.role} key={i}>
+              {m.text}
+            </p>
+          ) : null,
+        )}
+        {busy && !messages.at(-1)?.text && <p role="status">小芽正在思考…</p>}
+      </div>
       {editing && (
         <form
           className="stack"
@@ -170,6 +189,6 @@ export function Coach({ task, index }: { task: string; index: number }) {
       )}
       {extra && <small>巩固题已加入今日清单</small>}
       {error && <p role="alert">{error}</p>}
-    </section>
+    </div>
   );
 }

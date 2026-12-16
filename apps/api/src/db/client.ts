@@ -6,7 +6,7 @@ import { migrate } from "./migrations.ts";
 import { syncHistory } from "./task-history.ts";
 import * as schema from "./schema.ts";
 import { createUploads } from "../storage/uploads.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 export type TaskRow = {
   id: string;
   child: string;

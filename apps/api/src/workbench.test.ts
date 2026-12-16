@@ -132,7 +132,9 @@ test("朗读只接受当前题与已给提示，合成失败允许设备回退",
   const prompt = await (await post("hint", { task: task.id, index: 0 })).json();
   assert.equal((await post("speech", { ...input, kind: "hint" })).status, 200);
   assert.deepEqual(texts, [task.items[0].stem, prompt.hint]);
-  assert.equal((await post("speech", input)).status, 204);
+  assert.deepEqual(await (await post("speech", input)).json(), {
+    fallbackText: task.items[0].stem,
+  });
 });
 
 function family(speech: Parameters<typeof createApp>[2] = null) {
@@ -347,6 +349,20 @@ test("互动派单和听写在孩子端隐藏答案，订正通过后解锁", as
   assert.equal(dictation.items[0].dictation, true);
   assert.equal(dictation.items[0].voice, undefined);
   assert.equal(dictation.items[0].answer, undefined);
+  const speech = await post("speech", {
+    task: dictation.id,
+    index: 0,
+    kind: "read",
+  });
+  assert.equal(speech.status, 200);
+  const word = parent.tasks.find((t: { id: string }) => t.id === dictation.id)
+    .items[0].voice;
+  assert.deepEqual(await speech.json(), { fallbackText: word });
+  assert.equal(
+    (await post("speech", { task: dictation.id, index: 1, kind: "read" }))
+      .status,
+    403,
+  );
   const ref = { task: task.id, index: 0 };
   const wrong = item.options.find((v: string) => v !== item.answer);
   const reply = await (await post("answer", { ...ref, value: wrong })).json();

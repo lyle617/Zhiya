@@ -212,6 +212,8 @@ function Workspace({
   async function action<K extends Endpoint>(path: K, body: Body<K>) {
     const r = await send(path, body);
     if (path === "switch") clearRoleCache();
+    if (path === "profile")
+      await cache.invalidateQueries({ queryKey: ["profile"] });
     if (path !== "diagnose" && path !== "photo")
       await cache.invalidateQueries({ queryKey: ["receipts"] });
     if (path !== "diagnose" && path !== "photo")
@@ -312,6 +314,8 @@ function Workspace({
   if (screen === "receipt" && receipt)
     workspace = (
       <Receipt
+        name={child.name}
+        today={state.today}
         task={receipt}
         retry={(i) => {
           if (
@@ -435,6 +439,7 @@ function Workspace({
             />
           ) : studying ? (
             <Study
+              tutor={state.features.tutor}
               key={page}
               task={studying}
               continuous={chain === "all"}

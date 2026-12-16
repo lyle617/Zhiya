@@ -155,6 +155,7 @@ export function Study({
   exit,
   correctionIndex,
   continuous,
+  tutor,
   onCorrected,
 }: {
   task: Task;
@@ -162,6 +163,7 @@ export function Study({
   exit: () => void;
   correctionIndex?: number;
   continuous: boolean;
+  tutor: boolean;
   onCorrected: () => void;
 }) {
   const [index, setIndex] = useState(
@@ -209,6 +211,7 @@ export function Study({
     let left = kind === "read" && item.dictation ? repeat : 1;
     let timer: number | undefined;
     let audio: HTMLAudioElement | undefined;
+    let fallbackText: string | undefined;
     let url: string | undefined;
     signal.addEventListener(
       "abort",
@@ -233,16 +236,17 @@ export function Study({
     function local() {
       if (signal.aborted) return;
       if (!window.speechSynthesis) return failed();
-      if (item.dictation && !item.answer) {
+      if (item.dictation && !fallbackText && !item.answer) {
         failed();
         return;
       }
       const text =
-        kind === "hint"
+        fallbackText ??
+        (kind === "hint"
           ? hint!.hint
           : item.dictation
             ? item.answer!
-            : item.stem;
+            : item.stem);
       const voice = new SpeechSynthesisUtterance(
         text
           .replaceAll("×", "乘以")
@@ -277,6 +281,18 @@ export function Study({
         url = URL.createObjectURL(blob);
         audio = new Audio(url);
         audio.onended = ended;
+      } else if (
+        response.status === 200 &&
+        response.headers.get("Content-Type")?.includes("application/json")
+      ) {
+        const data = await response.json();
+        if (
+          data &&
+          typeof data === "object" &&
+          "fallbackText" in data &&
+          typeof data.fallbackText === "string"
+        )
+          fallbackText = data.fallbackText;
       } else if (response.status >= 400 && response.status < 500)
         return failed();
     } catch {
@@ -382,40 +398,6 @@ export function Study({
                     ? "听一听"
                     : "读题"}
               </button>
-              {!done &&
-                !item.dictation &&
-                (!hint ||
-                  hint.level === 1 ||
-                  (hint.level === 2 && item.canExample)) && (
-                  <button
-                    className="soft"
-                    disabled={busy || asking}
-                    onClick={async () => {
-                      setAsking(true);
-                      try {
-                        await send("hint", {
-                          task: task.id,
-                          index,
-                          level: (hint?.level ?? 0) + 1,
-                        });
-                        setError("");
-                      } catch (e) {
-                        setError((e as Error).message);
-                      } finally {
-                        setAsking(false);
-                      }
-                    }}
-                  >
-                    <Lightbulb />
-                    {asking
-                      ? "想一想…"
-                      : !hint
-                        ? "给个提示"
-                        : hint.level === 1
-                          ? "再帮一步"
-                          : "换个例子"}
-                  </button>
-                )}
             </div>
           </div>
           {item.dictation && !done && (
@@ -465,59 +447,37 @@ export function Study({
               </button>
             </div>
           )}
-          {hint && !done && (
-            <div className="tip line" role="status">
-              <p>{hint.hint}</p>
-              <button
-                className="soft"
-                aria-label={speaking === "hint" ? "停止读提示" : "读提示"}
-                onClick={() => play("hint")}
-              >
-                {speaking === "hint" ? (
-                  loading ? (
-                    <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <Square />
-                  )
-                ) : (
-                  <Volume2 />
-                )}
-              </button>
-            </div>
-          )}
-          {hint?.ones && !done && <TenFrame key={key} ones={hint.ones} />}
         </div>
         <div className="answer-area stack">
-          {!item.dictation && !done && (
-            <Coach key={key} task={task.id} index={index} />
-          )}
           {item.options ? (
-            <div className="options">
-              {item.options
-                .filter((o) => !needsCorrection(done) || o === done?.value)
-                .map((o) => (
-                  <button
-                    key={o}
-                    className={
-                      done && shownValue === o
-                        ? needsCorrection(done)
-                          ? "wrong"
-                          : "right"
-                        : ""
-                    }
-                    disabled={!!done || busy || asking}
-                    aria-pressed={shownValue === o}
-                    onClick={() => {
-                      fill(o);
-                      if (!correcting) void submit(o);
-                    }}
-                  >
-                    {done && shownValue === o && !needsCorrection(done) && (
-                      <CheckCircle2 />
-                    )}
-                    {o}
-                  </button>
-                ))}
+            <div
+              className={
+                "options" + (needsCorrection(done) ? " unanswered" : "")
+              }
+            >
+              {item.options.map((o) => (
+                <button
+                  key={o}
+                  className={
+                    done && shownValue === o
+                      ? needsCorrection(done)
+                        ? "wrong"
+                        : "right"
+                      : ""
+                  }
+                  disabled={!!done || busy || asking}
+                  aria-pressed={shownValue === o}
+                  onClick={() => {
+                    fill(o);
+                    if (!correcting) void submit(o);
+                  }}
+                >
+                  {done && shownValue === o && !needsCorrection(done) && (
+                    <CheckCircle2 />
+                  )}
+                  {o}
+                </button>
+              ))}
             </div>
           ) : (
             <input
@@ -593,6 +553,80 @@ export function Study({
                 <ChevronRight />
               </button>
             )
+          )}
+          {!item.dictation && !done && (
+            <section className="coach">
+              <h2>
+                <Lightbulb size={19} />
+                小芽伴学老师
+              </h2>
+              {tutor ? (
+                <Coach key={key} task={task.id} index={index} />
+              ) : (
+                <>
+                  {" "}
+                  {!done &&
+                    !item.dictation &&
+                    (!hint ||
+                      hint.level === 1 ||
+                      (hint.level === 2 && item.canExample)) && (
+                      <button
+                        className="soft"
+                        disabled={busy || asking}
+                        onClick={async () => {
+                          setAsking(true);
+                          try {
+                            await send("hint", {
+                              task: task.id,
+                              index,
+                              level: (hint?.level ?? 0) + 1,
+                            });
+                            setError("");
+                          } catch (e) {
+                            setError((e as Error).message);
+                          } finally {
+                            setAsking(false);
+                          }
+                        }}
+                      >
+                        <Lightbulb />
+                        {asking
+                          ? "想一想…"
+                          : !hint
+                            ? "给个提示"
+                            : hint.level === 1
+                              ? "再帮一步"
+                              : "换个例子"}
+                      </button>
+                    )}
+                  {hint && !done && (
+                    <div className="tip line" role="status">
+                      <p>{hint.hint}</p>
+                      <button
+                        className="soft"
+                        aria-label={
+                          speaking === "hint" ? "停止读提示" : "读提示"
+                        }
+                        onClick={() => play("hint")}
+                      >
+                        {speaking === "hint" ? (
+                          loading ? (
+                            <LoaderCircle className="animate-spin" />
+                          ) : (
+                            <Square />
+                          )
+                        ) : (
+                          <Volume2 />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                  {hint?.ones && !done && (
+                    <TenFrame key={key} ones={hint.ones} />
+                  )}
+                </>
+              )}
+            </section>
           )}
           {math && <Scratch key={index} />}
         </div>

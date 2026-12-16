@@ -5,7 +5,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { answerInput } from "@zhiya/shared";
 import { exampleFor } from "../coaching.ts";
 import { fingerprint, grade } from "../questions.ts";

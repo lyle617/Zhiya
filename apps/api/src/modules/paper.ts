@@ -6,7 +6,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import {
   paperInput,
   paperAttempt,
@@ -76,6 +76,15 @@ export function paper({
             ? String(page.image)
             : undefined,
           file: basename(String(page.image)),
+          crops: db
+            .prepare(
+              "SELECT box_2d_json, crop_image_path FROM grading_items WHERE job_id=? AND crop_image_path IS NOT NULL",
+            )
+            .all(id)
+            .map((r) => ({
+              box: String(r.box_2d_json),
+              file: basename(String(r.crop_image_path)),
+            })),
           rows: JSON.parse(String(page.body)),
           version: Number(page.version),
         });

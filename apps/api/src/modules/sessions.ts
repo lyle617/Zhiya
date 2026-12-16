@@ -6,7 +6,7 @@ import { questionRef } from "@zhiya/shared";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { Env } from "../middleware/auth.ts";
 import { dateKey, courses, type Services } from "../context.ts";
-import { InputError } from "../../../../practice/engine.mjs";
+import { InputError } from "@zhiya/shared";
 import { fingerprint } from "../questions.ts";
 import { tutorTurn, variant } from "../ai/tutor-agent.ts";
 
@@ -84,14 +84,18 @@ export function sessions(ctx: Services) {
         db.prepare(
           "INSERT INTO tutor_sessions(id,child_id,mode,resume_anchor_json,updated_at) VALUES(?,?,'practice',?,?)",
         ).run(sid, child, JSON.stringify(anchor), new Date().toISOString());
-      const last = db
+      const messages = db
         .prepare(
-          "SELECT content FROM tutor_messages WHERE session_id=? AND role='assistant' ORDER BY rowid DESC LIMIT 1",
+          "SELECT role,content FROM tutor_messages WHERE session_id=? ORDER BY rowid DESC LIMIT 8",
         )
-        .get(sid);
+        .all(sid)
+        .reverse()
+        .map((m) => ({ role: String(m.role), text: String(m.content) }));
+      const last = messages.findLast((m) => m.role === "assistant");
       return c.json({
         sid,
-        text: String(last?.content || ""),
+        messages,
+        text: last?.text ?? "",
         ...lookup(sid, child),
       });
     })
