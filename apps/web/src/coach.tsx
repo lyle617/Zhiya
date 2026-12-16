@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { MessagesSquare, Send } from "lucide-react";
-import { client, cache } from "./api";
+import { MessagesSquare, Send, Lightbulb } from "lucide-react";
+import { client, cache, uuid } from "./api";
 let suspend: (() => Promise<void>) | undefined;
 export async function suspendActive() {
   try {
@@ -9,7 +9,15 @@ export async function suspendActive() {
     /* 上次完整提示已在服务端保存 */
   }
 }
-export function Coach({ task, index }: { task: string; index: number }) {
+export function Coach({
+  task,
+  index,
+  onLocal,
+}: {
+  task: string;
+  index: number;
+  onLocal: () => void;
+}) {
   const [sid, setSid] = useState("");
   const [messages, update] = useState<{ role: string; text: string }[]>([]);
   const log = useRef<HTMLDivElement>(null);
@@ -42,7 +50,7 @@ export function Coach({ task, index }: { task: string; index: number }) {
         }
       })
       .catch(() => {
-        if (live) fail("辅导连接暂时不可用，可使用题目提示。");
+        if (live) fail("辅导连接暂时不可用。");
       });
     return () => {
       live = false;
@@ -54,10 +62,11 @@ export function Coach({ task, index }: { task: string; index: number }) {
     wait(false);
     if (!sid) return;
     try {
-      await endpoint[action].$post({
+      const response = await endpoint[action].$post({
         param: { sid },
         json: { runId: run?.runId, rendered: run?.rendered },
       });
+      if (!response.ok) throw Error();
     } finally {
       run?.controller.abort();
     }
@@ -73,7 +82,7 @@ export function Coach({ task, index }: { task: string; index: number }) {
   async function begin(prompt: string, stuck = false) {
     if (!sid || current.current) return;
     const run = {
-      runId: crypto.randomUUID(),
+      runId: uuid(),
       controller: new AbortController(),
       rendered: "",
     };
@@ -96,6 +105,7 @@ export function Coach({ task, index }: { task: string; index: number }) {
       const reader = response.body
         .pipeThrough(new TextDecoderStream())
         .getReader();
+      let finished = false;
       let buffer = "";
       while (current.current === run) {
         const { done, value } = await reader.read();
@@ -113,13 +123,18 @@ export function Coach({ task, index }: { task: string; index: number }) {
             const text = run.rendered;
             update((old) => [...old.slice(0, -1), { role: "assistant", text }]);
           }
-          if (frame.includes("event: failed")) fail(data.text);
+          if (frame.includes("event: failed")) {
+            fail(data.text || "这次没讲完，请重试。");
+            return;
+          }
+          if (frame.includes("event: done")) finished = true;
           if (frame.includes("event: done") && data.text) {
             added(true);
             void cache.invalidateQueries({ queryKey: ["family"] });
           }
         }
       }
+      if (!finished && current.current === run) throw Error();
     } catch {
       if (current.current === run) fail("这次没讲完，请重试。");
     } finally {
@@ -149,8 +164,12 @@ export function Coach({ task, index }: { task: string; index: number }) {
           className="link"
           disabled={!sid}
           onClick={async () => {
-            await stop("interrupt");
-            edit(true);
+            try {
+              await stop("interrupt");
+              edit(true);
+            } catch {
+              fail("追问连接暂时不可用。");
+            }
           }}
         >
           ✋ 打断并追问
@@ -189,6 +208,10 @@ export function Coach({ task, index }: { task: string; index: number }) {
       )}
       {extra && <small>巩固题已加入今日清单</small>}
       {error && <p role="alert">{error}</p>}
+      <button className={error ? "soft" : "link"} onClick={onLocal}>
+        <Lightbulb size={18} />
+        {error ? "改用本地分步提示" : "本地分步提示"}
+      </button>
     </div>
   );
 }

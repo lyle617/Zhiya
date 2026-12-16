@@ -1,4 +1,4 @@
-import { useView } from "./api";
+import { useView, uuid } from "./api";
 import { useState, useEffect, useRef } from "react";
 import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
 import type { PaperLine } from "../../api/src/paper";
@@ -45,7 +45,8 @@ export function Paper({
   send: Action;
   finish: (s: string) => void;
 }) {
-  const [id, setId] = useState(() => page || crypto.randomUUID());
+  const [id, setId] = useState(() => page || uuid());
+  const detailRef = useRef<HTMLDivElement>(null);
   const cropFiles = useRef(new Map<string, string>());
   const [version, setVersion] = useState(0);
   const [image, show] = useState("");
@@ -173,7 +174,7 @@ export function Paper({
       cropFiles.current.clear();
       setRows([]);
       select(0);
-      setId(crypto.randomUUID());
+      setId(uuid());
     } catch {
       fail("图片无法打开，请选择另一张照片。");
     } finally {
@@ -353,7 +354,14 @@ export function Paper({
                     <button
                       aria-label={"定位第" + r.number + "题"}
                       aria-pressed={current === i}
-                      onClick={() => select(i)}
+                      onClick={() => {
+                        select(i);
+                        if (window.matchMedia("(max-width: 760px)").matches)
+                          detailRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "nearest",
+                          });
+                      }}
                     ></button>
                     <span>
                       {stamps[mark(r)]} {r.number}
@@ -362,7 +370,7 @@ export function Paper({
                 ),
             )}
           </div>
-          <div className="stack sheet">
+          <div className="stack sheet" ref={detailRef}>
             {row && (
               <p className="selected-question" role="status">
                 已选第 {row.number} 题 ·{" "}

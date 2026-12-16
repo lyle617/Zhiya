@@ -177,6 +177,22 @@ export function Study({
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
   const hint = item.guide;
   const [asking, setAsking] = useState(false);
+  const [localQuestion, setLocalQuestion] = useState("");
+  async function requestHint() {
+    setAsking(true);
+    try {
+      await send("hint", {
+        task: task.id,
+        index,
+        level: (hint?.level ?? 0) + 1,
+      });
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAsking(false);
+    }
+  }
   const [reply, setReply] = useState<{
     reply: Task["progress"][number];
     answer?: string;
@@ -560,46 +576,37 @@ export function Study({
                 <Lightbulb size={19} />
                 小芽伴学老师
               </h2>
-              {tutor ? (
-                <Coach key={key} task={task.id} index={index} />
+              {tutor && localQuestion !== key ? (
+                <Coach
+                  key={key}
+                  task={task.id}
+                  index={index}
+                  onLocal={() => {
+                    setLocalQuestion(key);
+                    if (!hint) void requestHint();
+                  }}
+                />
               ) : (
                 <>
-                  {" "}
-                  {!done &&
-                    !item.dictation &&
-                    (!hint ||
-                      hint.level === 1 ||
-                      (hint.level === 2 && item.canExample)) && (
-                      <button
-                        className="soft"
-                        disabled={busy || asking}
-                        onClick={async () => {
-                          setAsking(true);
-                          try {
-                            await send("hint", {
-                              task: task.id,
-                              index,
-                              level: (hint?.level ?? 0) + 1,
-                            });
-                            setError("");
-                          } catch (e) {
-                            setError((e as Error).message);
-                          } finally {
-                            setAsking(false);
-                          }
-                        }}
-                      >
-                        <Lightbulb />
-                        {asking
-                          ? "想一想…"
-                          : !hint
-                            ? "给个提示"
-                            : hint.level === 1
-                              ? "再帮一步"
-                              : "换个例子"}
-                      </button>
-                    )}
-                  {hint && !done && (
+                  {(!hint ||
+                    hint.level === 1 ||
+                    (hint.level === 2 && item.canExample)) && (
+                    <button
+                      className="soft"
+                      disabled={busy || asking}
+                      onClick={requestHint}
+                    >
+                      <Lightbulb />
+                      {asking
+                        ? "想一想…"
+                        : !hint
+                          ? "给个提示"
+                          : hint.level === 1
+                            ? "再帮一步"
+                            : "换个例子"}
+                    </button>
+                  )}
+                  {hint && (
                     <div className="tip line" role="status">
                       <p>{hint.hint}</p>
                       <button
@@ -621,9 +628,7 @@ export function Study({
                       </button>
                     </div>
                   )}
-                  {hint?.ones && !done && (
-                    <TenFrame key={key} ones={hint.ones} />
-                  )}
+                  {hint?.ones && <TenFrame key={key} ones={hint.ones} />}
                 </>
               )}
             </section>

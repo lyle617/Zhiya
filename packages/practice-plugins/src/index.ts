@@ -122,12 +122,16 @@ const pairs = [
 choice("cn.pinyin_to_word", "语文", (input) => {
   const word = wordAt(input);
   const pronunciation = pinyin(word);
+  const validWords = new Set([
+    ...(input.words ?? []),
+    ...Object.values(fallbackWords).flat(),
+  ]);
   const wrong = new Map<string, string>();
   for (const char of word) {
     for (const group of pairs.filter((s) => s.includes(char))) {
       for (const c of group) {
         const alternative = word.replace(char, c);
-        if (pinyin(alternative) !== pronunciation)
+        if (alternative !== word && !validWords.has(alternative))
           wrong.set(alternative, "cn.similar_shape");
       }
     }

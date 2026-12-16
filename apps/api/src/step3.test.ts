@@ -422,3 +422,45 @@ test("更新路由后立即使用新密钥，缺少主密钥时明确报错", (t
   delete process.env.MASTER_SECRET;
   assert.throws(() => createRouter(db).connect(key), /MASTER_SECRET/);
 });
+
+test("加密视觉路由支持独立复核，同名或留空时仅识读一次", async (t) => {
+  const base_url = await mock(t);
+  const { req, child, db, tick } = setup(t);
+  const path = "admin/ai-routes/vision_grade";
+  for (const [i, verifier_model] of ["reviewer", "mock", ""].entries()) {
+    const saved = await req(
+      path,
+      {
+        provider_type: "custom",
+        base_url,
+        model_id: "mock",
+        api_key: i === 0 ? "secret" : undefined,
+        verifier_model,
+      },
+      "PUT",
+    );
+    assert.equal(saved.status, 200);
+    const config = await (await req(path)).json();
+    assert.ok(config.encrypted);
+    assert.equal(config.verifier_model, verifier_model);
+    const image =
+      "data:image/png;base64," + Buffer.from("sheet" + i).toString("base64");
+    const { jobId } = await (
+      await req("photo", { child, kind: "photo", image })
+    ).json();
+    await tick();
+    assert.equal(
+      (await (await req("media-jobs/" + jobId)).json()).status,
+      "done",
+    );
+  }
+  const logs = db
+    .prepare(
+      "SELECT model_id FROM ai_telemetry_logs WHERE task_key='vision_grade' ORDER BY rowid",
+    )
+    .all();
+  assert.deepEqual(
+    logs.map((r) => r.model_id),
+    ["mock", "reviewer", "mock", "mock"],
+  );
+});

@@ -10,7 +10,7 @@ import {
   Eraser,
 } from "lucide-react";
 import { openImage } from "./paper";
-import type { Action, Profile, Task } from "./api";
+import { uuid, type Action, type Profile, type Task } from "./api";
 
 // 用局部纸面亮度和最深笔画估计灰字阈值，保留深色印刷线。
 function removePencil({ data, width, height }: ImageData) {
@@ -93,7 +93,7 @@ export function PhotoTool({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [id, setId] = useState(crypto.randomUUID());
+  const [id, setId] = useState(uuid);
   const erase = kind === "erase";
   async function pick(file?: File) {
     if (!file) return;
@@ -109,7 +109,7 @@ export function PhotoTool({
       changes.current = [];
       setDraft("");
       setHas(true);
-      setId(crypto.randomUUID());
+      setId(uuid());
     } catch {
       setError("图片无法打开，请选择另一张照片。");
     }

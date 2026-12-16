@@ -7,6 +7,24 @@ export type { Goal };
 import { create } from "zustand";
 import { QueryClient } from "@tanstack/react-query";
 
+export function uuid(): string {
+  const native = globalThis.crypto?.randomUUID?.();
+  if (native) return native;
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
 export const client = hc<AppType>("/", { headers: { "X-Zhiya": "1" } }).api;
 export const cache = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } },

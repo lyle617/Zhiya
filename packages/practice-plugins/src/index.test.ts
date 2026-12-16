@@ -67,3 +67,23 @@ test("分年级动态计算，进退位、乘除、混合及带余除法由沙�
     if (grade >= 3) assert.match(all, /\+\d+×/);
   }
 });
+
+test("同音形近错词可辨析，同音合法词不同时出现在选项中", () => {
+  const plugin = registry.get("cn.pinyin_to_word")!;
+  for (const [word, wrong] of [
+    ["再见", "在见"],
+    ["附近", "附进"],
+    ["花园", "花圆"],
+  ]) {
+    const q = plugin.generate({ words: [word] });
+    assert.equal(q.answer, word);
+    assert.ok(q.options.includes(wrong));
+    assert.deepEqual(plugin.verify(q, wrong), {
+      correct: false,
+      errorTag: "cn.similar_shape",
+    });
+  }
+  const q = plugin.generate({ words: ["在", "再"] });
+  assert.equal(q.options.length, 4);
+  assert.ok(!q.options.includes("再"));
+});

@@ -51,6 +51,7 @@ export const routeSchema = z.object({
   thinking_budget: z.enum(["off", "low", "medium", "high"]).default("low"),
   timeout_ms: z.number().int().min(500).max(120000).default(45000),
   fallback_model: z.union([modelId, z.literal("")]).default(""),
+  verifier_model: z.union([modelId, z.literal("")]).optional(),
   api_key: z.string().trim().max(4096).optional(),
 });
 export type Env = Record<string, string | undefined>;
@@ -133,6 +134,14 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
         r?.thinking_budget || (key === "profile_reflect" ? "low" : "off"),
       ),
       fallback_model: String(fallback.model || ""),
+      verifier_model:
+        key === "vision_grade"
+          ? String(
+              r
+                ? (fallback.verifier_model ?? "")
+                : (env.OPENAI_VERIFIER_MODEL ?? ""),
+            )
+          : "",
       configured: r
         ? !!r.encrypted_api_key
         : !!(env.OPENAI_MODEL && env.OPENAI_API_KEY && env.OPENAI_BASE_URL),
@@ -164,7 +173,11 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
       data.thinking_budget,
       data.timeout_ms,
       token,
-      JSON.stringify({ model: data.fallback_model }),
+      JSON.stringify({
+        model: data.fallback_model,
+        verifier_model:
+          key === "vision_grade" ? data.verifier_model : undefined,
+      }),
     );
     keys.delete(key);
     return settings(key);
@@ -261,19 +274,22 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
     const config = settings(key);
     return (
       config.configured &&
-      !config.encrypted &&
-      !!env.OPENAI_VERIFIER_MODEL &&
-      env.OPENAI_VERIFIER_MODEL !== config.model_id
+      !!config.verifier_model &&
+      config.verifier_model !== config.model_id
     );
   }
   function connect(key: TaskKey, backup = false, verify = false) {
     const config = settings(key);
     if (!config.configured) throw new InputError("该场景尚未配置 AI。");
     const saved = row(key);
+    const verifier =
+      key === "vision_grade"
+        ? config.verifier_model
+        : !saved && env.OPENAI_VERIFIER_MODEL;
     const id = backup
       ? config.fallback_model
-      : verify && !saved
-        ? env.OPENAI_VERIFIER_MODEL || config.model_id
+      : verify && verifier
+        ? verifier
         : config.model_id;
     const apiKey = saved
       ? decrypted(key, saved, config.base_url)

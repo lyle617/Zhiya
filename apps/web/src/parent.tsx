@@ -24,6 +24,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  uuid,
   type Action,
   type Profile,
   type State,
@@ -238,14 +239,14 @@ export function LessonForm({
   const [cause, setCause] = useState("");
   const [pending, setPending] = useState(false);
   const [ref, setRef] = useState(original || "");
-  const [key, setKey] = useState(crypto.randomUUID());
+  const [key, setKey] = useState(uuid);
   const current = list.filter((c) => c.subject === subject);
   const topic = current.find((c) => c.id === id) || current[0];
   const [problem, setProblem] = useState("");
   return (
     <form
       className="stack"
-      onChange={() => setKey(crypto.randomUUID())}
+      onChange={() => setKey(uuid())}
       onSubmit={async (e) => {
         e.preventDefault();
         setPending(true);
@@ -394,7 +395,7 @@ export function LessonForm({
                       disabled={pending || cause === suggestion.cause}
                       onClick={() => {
                         setCause(suggestion.cause);
-                        setKey(crypto.randomUUID());
+                        setKey(uuid());
                       }}
                     >
                       <Check />
@@ -425,7 +426,7 @@ export function LessonForm({
             disabled={m === "ai" && !state.ai}
             onClick={() => {
               setMode(m);
-              setKey(crypto.randomUUID());
+              setKey(uuid());
             }}
           >
             {m === "ai" ? "AI 出题" : "原始题库"}
@@ -491,7 +492,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
   const selected = choices.filter((c) => picked.includes(c.kind));
   const total = selected.reduce((n, c) => n + c.min, 0);
   const [sending, setSending] = useState(false);
-  const [key, setKey] = useState(crypto.randomUUID());
+  const [key, setKey] = useState(uuid);
   const [message, setMessage] = useState("");
   async function dispatch() {
     setSending(true);
@@ -506,7 +507,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
       }));
       await send("plan", { child: child.id, key, items });
       setPicked([]);
-      setKey(crypto.randomUUID());
+      setKey(uuid());
       finish("已发送给" + child.name + "。");
     } catch (e) {
       setMessage((e as Error).message);
@@ -569,7 +570,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
                           ? prev.filter((k) => k !== c.kind)
                           : [...prev, c.kind],
                       );
-                      setKey(crypto.randomUUID());
+                      setKey(uuid());
                     }}
                   />
                   <span className={"mini " + c.color}>

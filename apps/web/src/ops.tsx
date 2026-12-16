@@ -71,23 +71,31 @@ export function Ops() {
                   const response = await admin.backup.snapshot.$post();
                   if (!response.ok) throw Error("生成快照失败");
                   const blob = await response.blob();
-                  const checksum = Array.from(
-                    new Uint8Array(
-                      await crypto.subtle.digest(
-                        "SHA-256",
-                        await blob.arrayBuffer(),
+                  const checksum = response.headers.get("X-SHA256");
+                  if (!checksum || !/^[a-f0-9]{64}$/i.test(checksum))
+                    throw Error("快照校验码缺失或无效");
+                  const subtle = globalThis.crypto?.subtle;
+                  if (subtle) {
+                    const actual = Array.from(
+                      new Uint8Array(
+                        await subtle.digest(
+                          "SHA-256",
+                          await blob.arrayBuffer(),
+                        ),
                       ),
-                    ),
-                    (v) => v.toString(16).padStart(2, "0"),
-                  ).join("");
-                  if (checksum !== response.headers.get("X-SHA256"))
-                    throw Error("快照校验不通过");
+                      (v) => v.toString(16).padStart(2, "0"),
+                    ).join("");
+                    if (actual !== checksum.toLowerCase())
+                      throw Error("快照校验不通过");
+                  }
                   const link = document.createElement("a");
                   link.href = URL.createObjectURL(blob);
                   link.download = "zhiya-family-" + checksum + ".zbak";
                   link.click();
                   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-                  return "快照已校验，SHA-256 " + checksum;
+                  return subtle
+                    ? "快照已校验，SHA-256 " + checksum
+                    : "当前为 HTTP 环境，已跳过浏览器端二次哈希校验";
                 })
               }
             >
@@ -233,6 +241,8 @@ export function Ops() {
                   timeout_ms: Number(f.get("timeout")),
                   api_key: value("key") || undefined,
                   fallback_model: value("backup"),
+                  verifier_model:
+                    taskKey === "vision_grade" ? value("verifier") : undefined,
                 },
               });
               if (!response.ok) throw Error("请检查密钥、模型和服务地址。");
@@ -270,6 +280,16 @@ export function Ops() {
               备用模型
               <input name="backup" defaultValue={data.fallback_model} />
             </label>
+            {taskKey === "vision_grade" && (
+              <label>
+                独立复核模型 ID
+                <input
+                  name="verifier"
+                  defaultValue={data.verifier_model}
+                  placeholder="可选，同一服务地址"
+                />
+              </label>
+            )}
             <label>
               思考预算
               <select name="thinking" defaultValue={data.thinking_budget}>
