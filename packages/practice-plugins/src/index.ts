@@ -42,7 +42,15 @@ function choice(
     type,
     subject,
     gradeRange: [1, 6],
-    supportedSkins: ["card", "river", "tower"],
+    supportedSkins: [
+      "card",
+      "river",
+      "tower",
+      "dino_bridge",
+      "lego_tower",
+      "bubble_pop",
+      "match_pairs",
+    ],
     generate,
     verify(p, answer) {
       return p.answer === answer

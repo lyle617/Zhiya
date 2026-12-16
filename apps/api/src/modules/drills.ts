@@ -5,7 +5,8 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, type Services } from "../context.ts";
-import { InputError, PracticePluginMeta } from "@zhiya/shared";
+import { openGame, advanceGame, type GamePayload } from "./games.ts";
+import { InputError, PracticePluginMeta, drillType } from "@zhiya/shared";
 import { termsFor } from "./kb.ts";
 import { registry, type Payload, briefTips } from "@zhiya/practice-plugins";
 
@@ -24,6 +25,14 @@ const submit = z.object({
   childId: z.string().uuid().optional(),
   id: z.string().uuid(),
   answer: z.string().max(300),
+});
+const batch = z.object({
+  type: drillType,
+  count: z.number().int().min(3).max(6),
+  seed: z.number().int().min(0).max(0xffffffff),
+  unit: generate.shape.unit,
+  taskId: z.string().uuid().optional(),
+  childId: generate.shape.childId,
 });
 export function drills({ db, transaction, scope }: Services) {
   function profile(child: string) {
@@ -47,6 +56,15 @@ export function drills({ db, transaction, scope }: Services) {
           ({ id, type, state }) => ({ id, type, state }),
         ),
       });
+    })
+    .post("/api/drills/batch", zValidator("json", batch), (c) => {
+      const input = c.req.valid("json"),
+        child = c.get("child");
+      if (!child || (input.childId && input.childId !== child))
+        return c.json({ error: "请选择当前孩子" }, 403);
+      return c.json(
+        transaction(() => openGame(db, child, profile(child), input)),
+      );
     })
     .post("/api/drills/generate", zValidator("json", generate), (c) => {
       const input = c.req.valid("json");
@@ -119,7 +137,13 @@ export function drills({ db, transaction, scope }: Services) {
         }
       }
       const id = randomUUID();
-      const stored = { ...payload, retry: !!retryMistake };
+      const stored = {
+        stem: payload.stem,
+        answer: payload.answer,
+        options: payload.options,
+        errors: payload.errors,
+        retry: !!retryMistake,
+      };
       db.prepare(
         "INSERT INTO drill_rounds(id,child_id,plugin_type,payload_json,mistake_id,started_at) VALUES(?,?,?,?,?,?)",
       ).run(
@@ -145,10 +169,12 @@ export function drills({ db, transaction, scope }: Services) {
       const row = await scope(child).round(input.id);
       if (!row) return c.json({ error: "没有找到练习" }, 404);
       const plugin = registry.get(row.pluginType);
-      const payload: Payload & { retry?: boolean } = JSON.parse(
-        row.payloadJson,
-      );
-      if (!plugin || !payload.options.includes(input.answer))
+      const payload: GamePayload = JSON.parse(row.payloadJson);
+      if (
+        !plugin ||
+        (!payload.options.includes(input.answer) &&
+          !payload.pairs?.includes(input.answer))
+      )
         throw new InputError("请选择有效选项");
       return transaction(() => {
         const existing = db
@@ -161,6 +187,7 @@ export function drills({ db, transaction, scope }: Services) {
           mistakeId: string | null;
           errorTag?: string;
           state?: string;
+          game?: ReturnType<typeof advanceGame>;
         }) {
           return {
             ...result,
@@ -168,7 +195,9 @@ export function drills({ db, transaction, scope }: Services) {
             briefTip: result.correct
               ? "答对了！"
               : (briefTips[result.errorTag ?? ""] ??
-                "再看一遍题目中的关键条件。"),
+                (plugin?.subject === "数学"
+                  ? "看清运算符号，算完再找相同的得数。"
+                  : "逐字拼读，检查声母、韵母和声调。")),
           };
         }
         if (existing?.result_json)
@@ -188,7 +217,16 @@ export function drills({ db, transaction, scope }: Services) {
           throw new InputError("本次复习已完成");
         if (!mistakeId && !verdict.correct) {
           mistakeId = randomUUID();
-          const error = plugin.toMistakeRecord(payload, input.answer, child);
+          const error = plugin.toMistakeRecord(
+            {
+              stem: payload.stem,
+              answer: payload.answer,
+              options: payload.options,
+              errors: payload.errors,
+            },
+            input.answer,
+            child,
+          );
           db.prepare(
             "INSERT INTO mistakes(id,child_id,subject,item_kind,plugin_type,drill_payload_json,stem_text,wrong_answer,correct_answer,error_category,lifecycle_state) VALUES(?,?,?,'interactive_drill',?,?,?,?,?,?,?)",
           ).run(
@@ -232,7 +270,17 @@ export function drills({ db, transaction, scope }: Services) {
             : plugin.subject + "练习待加强",
           detail: payload.stem + " " + (verdict.errorTag || ""),
         });
-        const result = feedback({ ...verdict, mistakeId, state });
+        const game = advanceGame(
+          db,
+          child,
+          row.pluginType,
+          payload,
+          input.id,
+          input.answer,
+          mistakeId,
+          verdict.correct,
+        );
+        const result = feedback({ ...verdict, mistakeId, state, game });
         db.prepare(
           "UPDATE drill_rounds SET answer=?,result_json=? WHERE id=? AND child_id=?",
         ).run(input.answer, JSON.stringify(result), input.id, child);

@@ -74,6 +74,7 @@ export function auth(db: DatabaseSync) {
             "history",
             "courses",
             "plugins",
+            "drills/batch",
             "drills/generate",
             "drills/submit",
             "due",

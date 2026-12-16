@@ -29,6 +29,7 @@ export const profile = z.object({
   policy: policy.optional(),
 });
 export const ChildProfile = profile.extend({
+  starsCount: z.number().int().nonnegative().default(0),
   id: z.string().uuid(),
   textbookVersions: versions,
   policy,
@@ -77,6 +78,30 @@ export const PracticePluginMeta = z.object({
   supportedSkins: z.array(z.string()),
 });
 export type PracticePluginMeta = z.infer<typeof PracticePluginMeta>;
+export const drillType = z.enum([
+  "cn.pinyin_to_word",
+  "cn.word_to_pinyin",
+  "math.calc_choice",
+]);
+export type DrillType = z.infer<typeof drillType>;
+export const gameMode = z.enum([
+  "dino_bridge",
+  "lego_tower",
+  "bubble_pop",
+  "match_pairs",
+]);
+export type GameMode = z.infer<typeof gameMode>;
+export const drillNames: Record<DrillType, string> = {
+  "cn.pinyin_to_word": "看拼音选词语",
+  "cn.word_to_pinyin": "看词语选拼音",
+  "math.calc_choice": "计算题选答案",
+};
+export const gameNames: Record<GameMode, string> = {
+  dino_bridge: "🦖 恐龙过河",
+  lego_tower: "🧱 乐高拼塔",
+  bubble_pop: "🫧 泡泡点点乐",
+  match_pairs: "🔗 配对消消乐",
+};
 export const spec = z.object({
   unit: z.string().max(100),
   count: z.number().int().min(3).max(6),
@@ -93,6 +118,8 @@ export const spec = z.object({
     "challenge",
     "interactive_drill",
   ]),
+  pluginType: drillType.optional(),
+  gameMode: gameMode.optional(),
   original: z.string().max(300).optional(),
   cause: z.string().max(300).optional(),
 });

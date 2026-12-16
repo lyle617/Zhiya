@@ -662,7 +662,9 @@ export function ChildHome({
   due: number;
 }) {
   const visible = tasks.filter((t) => t.day === today || !completed(t));
-  const resume = visible.find((t) => t.progress.length && !completed(t));
+  const resume = visible.find(
+    (t) => (t.solvedCount || t.progress.length) && !completed(t),
+  );
   const done = visible.filter(completed).length;
   return (
     <div className="child stack">
@@ -676,7 +678,7 @@ export function ChildHome({
         </div>
         <span className="pill amber">
           <Star />
-          答对 {correctCount} 题
+          {child.starsCount} 颗星 · 答对 {correctCount} 题
         </span>
       </div>
       <div className="sheet stack checklist">
@@ -714,7 +716,8 @@ export function ChildHome({
             <span>
               {t.title}
               <small>
-                {labels[t.kind]} · {t.progress.length}/{t.items.length} 题
+                {labels[t.kind]} · {t.solvedCount ?? t.progress.length}/
+                {t.items.length} 题
               </small>
             </span>
             <b>{completed(t) ? "已完成" : "去完成"}</b>

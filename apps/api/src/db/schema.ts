@@ -15,6 +15,7 @@ export const children = sqliteTable("children", {
   term: text("term"),
   minutes: integer("minutes"),
   interests: text("interests"),
+  starsCount: integer("stars_count").notNull().default(0),
   textbookVersionsJson: text("textbook_versions_json").notNull().default("{}"),
   policyJson: text("policy_json").notNull().default("{}"),
 });
@@ -392,6 +393,16 @@ export const aiTelemetryLogs = sqliteTable("ai_telemetry_logs", {
   qualityBlocked: integer("quality_blocked").notNull().default(0),
   blockReason: text("block_reason"),
   createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
+});
+export const drillGames = sqliteTable("drill_games", {
+  id: text("id").primaryKey(),
+  childId: text("child_id")
+    .notNull()
+    .references(() => children.id, { onDelete: "cascade" }),
+  taskId: text("task_id")
+    .unique()
+    .references(() => tasks.id, { onDelete: "cascade" }),
+  cardsJson: text("cards_json").notNull(),
 });
 export const drillRounds = sqliteTable(
   "drill_rounds",

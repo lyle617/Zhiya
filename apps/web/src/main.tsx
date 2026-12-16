@@ -431,10 +431,14 @@ function Workspace({
           </div>
         )}
         {isChild ? (
-          screen === "drill" ? (
+          screen === "drill" ||
+          (screen === "task" &&
+            studying?.kind === "interactive_drill" &&
+            studying.pluginType) ? (
             <Drills
-              type={taskId}
-              lessons={state.chinese}
+              key={page}
+              type={studying?.pluginType ?? taskId}
+              task={studying ?? undefined}
               exit={() => navigate("home")}
             />
           ) : studying ? (

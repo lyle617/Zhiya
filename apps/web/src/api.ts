@@ -1,4 +1,9 @@
-import { gradeNames, type ChildProfile } from "@zhiya/shared";
+import {
+  type DrillType,
+  type GameMode,
+  gradeNames,
+  type ChildProfile,
+} from "@zhiya/shared";
 import { hc, type InferRequestType, type InferResponseType } from "hono/client";
 import type { AppType } from "../../api/src/workbench";
 import type { Attempt, Goal } from "../../api/src/growth";
@@ -56,6 +61,9 @@ export type Item = {
   options?: string[];
 };
 export type Task = {
+  solvedCount?: number;
+  pluginType?: DrillType;
+  gameMode?: GameMode;
   id: string;
   kind: string;
   title: string;
@@ -128,6 +136,13 @@ export async function listPlugins() {
   const response = await client.plugins.$get();
   if (!response.ok) throw Error("加载闯关题型失败");
   return (await response.json()).plugins;
+}
+export async function batchDrill(type: DrillType, seed: number, task?: Task) {
+  const response = await client.drills.batch.$post({
+    json: { type, seed, count: task?.items.length ?? 4, taskId: task?.id },
+  });
+  if (!response.ok) throw Error("闯关加载失败，请回清单确认任务。");
+  return response.json();
 }
 export async function generateDrill(
   type: string,

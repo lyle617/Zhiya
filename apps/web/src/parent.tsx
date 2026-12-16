@@ -1,6 +1,16 @@
 import { Evidence } from "./knowledge";
 import { useState } from "react";
-import { grades, gradeNames, gradeTrack } from "@zhiya/shared";
+import {
+  drillNames,
+  gameNames,
+  drillType,
+  gameMode,
+  type DrillType,
+  type GameMode,
+  grades,
+  gradeNames,
+  gradeTrack,
+} from "@zhiya/shared";
 import type { Body } from "./api";
 import {
   Camera,
@@ -489,6 +499,8 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
   const [picked, setPicked] = useState<string[]>(
     choices.slice(0, 2).map((c) => c.kind),
   );
+  const [plugin, setPlugin] = useState<DrillType>("math.calc_choice");
+  const [mode, setMode] = useState<GameMode | "">("");
   const selected = choices.filter((c) => picked.includes(c.kind));
   const total = selected.reduce((n, c) => n + c.min, 0);
   const [sending, setSending] = useState(false);
@@ -498,13 +510,27 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
     setSending(true);
     setMessage("");
     try {
-      const items = selected.map((c) => ({
-        kind: c.kind,
-        unit: c.course?.id ?? "math.calc_choice",
-        count: 3,
-        mode: "bank" as const,
-        original: c.kind === "mistake" ? wrong?.item.stem : undefined,
-      }));
+      const items = selected.map((c) =>
+        c.kind === "interactive_drill"
+          ? {
+              kind: c.kind,
+              pluginType: plugin,
+              gameMode: mode || undefined,
+              unit:
+                plugin === "math.calc_choice"
+                  ? (math?.id ?? plugin)
+                  : (chinese?.id ?? plugin),
+              count: 4,
+              mode: "bank" as const,
+            }
+          : {
+              kind: c.kind,
+              unit: c.course?.id ?? "math.calc_choice",
+              count: 3,
+              mode: "bank" as const,
+              original: c.kind === "mistake" ? wrong?.item.stem : undefined,
+            },
+      );
       await send("plan", { child: child.id, key, items });
       setPicked([]);
       setKey(uuid());
@@ -580,7 +606,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
                     {labels[c.kind]}
                     <small>
                       {c.kind === "interactive_drill"
-                        ? "计算题选答案"
+                        ? drillNames[plugin]
                         : c.course?.title}
                     </small>
                   </span>
@@ -588,6 +614,45 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
                 </label>
               ))}
             </div>
+            {picked.includes("interactive_drill") && (
+              <fieldset
+                className="game-picker"
+                disabled={sending}
+                onChange={() => setKey(uuid())}
+              >
+                <label>
+                  闯关题型
+                  <select
+                    value={plugin}
+                    onChange={(e) => setPlugin(drillType.parse(e.target.value))}
+                  >
+                    {drillType.options.map((type) => (
+                      <option key={type} value={type}>
+                        {drillNames[type]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  推荐玩法
+                  <select
+                    value={mode}
+                    onChange={(e) =>
+                      setMode(
+                        e.target.value ? gameMode.parse(e.target.value) : "",
+                      )
+                    }
+                  >
+                    <option value="">按兴趣推荐</option>
+                    {gameMode.options.map((m) => (
+                      <option key={m} value={m}>
+                        {gameNames[m]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+            )}
             {total > child.minutes && (
               <div className="limit-message" role="alert">
                 已超过护眼时长，建议减少一项或改为纸笔打印。

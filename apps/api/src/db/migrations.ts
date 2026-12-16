@@ -244,6 +244,10 @@ CREATE TABLE IF NOT EXISTS ai_telemetry_logs (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS reflection_streaks(child_id TEXT REFERENCES children(id) ON DELETE CASCADE,topic TEXT,wins INTEGER NOT NULL,PRIMARY KEY(child_id,topic));
+CREATE TABLE IF NOT EXISTS drill_games (
+ id TEXT PRIMARY KEY, child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+ task_id TEXT UNIQUE REFERENCES tasks(id) ON DELETE CASCADE, cards_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS drill_rounds (
  id TEXT PRIMARY KEY,
  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
@@ -256,6 +260,10 @@ CREATE TABLE IF NOT EXISTS drill_rounds (
 );
 CREATE INDEX IF NOT EXISTS idx_rounds_child ON drill_rounds(child_id,started_at);`);
   const columns = db.prepare("PRAGMA table_info(children)").all();
+  if (!columns.some((c) => c.name === "stars_count"))
+    db.exec(
+      "ALTER TABLE children ADD COLUMN stars_count INTEGER NOT NULL DEFAULT 0",
+    );
   for (const name of ["textbook_versions_json", "policy_json"]) {
     if (!columns.some((c) => c.name === name))
       db.exec(

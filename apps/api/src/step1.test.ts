@@ -230,3 +230,161 @@ test("语文闯关优先使用本课校准词表，高年级无教材也可选�
     }
   }
 });
+
+test("批量配对题干答案去重、错题重试与跨孩子隔离", async (t) => {
+  const { request, db } = fixture(t);
+  const { childId } = await (await request("state", {})).json();
+  const other = (
+    await (
+      await request("profile", {
+        grade: 5,
+        term: "上",
+        name: "小圆",
+        minutes: 15,
+        interests: "",
+      })
+    ).json()
+  ).id;
+  await request("switch", { child: childId, pin: "123456" });
+  const batch = { type: "math.calc_choice", seed: 5, count: 6 };
+  for (const count of [2, 7])
+    assert.equal(
+      (await request("drills/batch", { ...batch, count })).status,
+      400,
+    );
+  for (const type of [
+    "cn.word_to_pinyin",
+    "cn.pinyin_to_word",
+    "math.calc_choice",
+  ]) {
+    const { items, answers } = await (
+      await request("drills/batch", { ...batch, type })
+    ).json();
+    assert.equal(new Set(items.map((r: { stem: string }) => r.stem)).size, 6);
+    assert.equal(new Set(answers).size, 6);
+    assert.equal(items[0].answer, undefined);
+  }
+  const { items, answers } = await (
+    await request("drills/batch", batch)
+  ).json();
+  const id = items[0].id;
+  const payload = JSON.parse(
+    String(
+      db.prepare("SELECT payload_json FROM drill_rounds WHERE id=?").get(id)
+        ?.payload_json,
+    ),
+  );
+  const submit = {
+    id,
+    answer: answers.find((a: string) => a !== payload.answer),
+  };
+  const wrong = await (await request("drills/submit", submit)).json();
+  assert.equal(wrong.correct, false);
+  assert.ok(wrong.briefTip);
+  assert.deepEqual(
+    await (await request("drills/submit", submit)).json(),
+    wrong,
+  );
+  const retry = { id: wrong.game.retryId, answer: payload.answer };
+  assert.equal(
+    (await (await request("drills/submit", retry)).json()).game.stars,
+    1,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM mistakes").get()?.n, 1);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM fsrs_review_logs").get()?.n,
+    2,
+  );
+  await request("unlock", { pin: "123456" });
+  await request("switch", { child: other });
+  assert.equal((await request("drills/submit", submit)).status, 404);
+  assert.equal(
+    (await request("drills/batch", { ...batch, childId })).status,
+    403,
+  );
+});
+test("三类派单兴趣推荐、断点恢复、乱序完成与重复提交只记一次星", async (t) => {
+  const { request, db } = fixture(t);
+  const child = (
+    await (
+      await request("profile", {
+        grade: 2,
+        term: "上",
+        name: "豆豆",
+        minutes: 15,
+        interests: "乐高积木",
+      })
+    ).json()
+  ).id;
+  const items = [
+    "cn.pinyin_to_word",
+    "cn.word_to_pinyin",
+    "math.calc_choice",
+  ].map((pluginType, i) => ({
+    kind: "interactive_drill",
+    unit: pluginType,
+    mode: "bank",
+    count: 4,
+    pluginType,
+    gameMode: i === 1 ? "match_pairs" : undefined,
+  }));
+  const plan = { child, items, key: crypto.randomUUID() };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await request("plan", plan)).status, 200);
+  const { tasks } = await (await request("state?childId=" + child, {})).json();
+  assert.equal(tasks.length, 3);
+  await request("switch", { child, pin: "123456" });
+  for (const task of tasks) {
+    assert.equal(
+      task.gameMode,
+      task.pluginType === "cn.word_to_pinyin" ? "match_pairs" : "lego_tower",
+    );
+    const spec = { type: task.pluginType, count: 4, taskId: task.id, seed: 10 };
+    const batch = async () => (await request("drills/batch", spec)).json();
+    const { items } = await batch();
+    const wrong = await (
+      await request("drills/submit", {
+        id: items[1].id,
+        answer: task.items[2].answer,
+      })
+    ).json();
+    assert.equal(wrong.correct, false);
+    items[1].id = wrong.game.retryId;
+    for (const i of [3, 1, 2, 0]) {
+      const submit = { id: items[i].id, answer: task.items[i].answer };
+      const result = await (await request("drills/submit", submit)).json();
+      assert.equal(result.game.complete, i === 0);
+      assert.deepEqual(
+        await (await request("drills/submit", submit)).json(),
+        result,
+      );
+      if (i === 3) {
+        assert.equal((await batch()).items[3].matched, submit.answer);
+        const state = await (await request("state", {})).json();
+        assert.equal(
+          state.tasks.find((q: { id: string }) => q.id === task.id).solvedCount,
+          1,
+        );
+      }
+    }
+    const receipt = JSON.parse(
+      String(
+        db
+          .prepare("SELECT receipt_json FROM daily_checklist_items WHERE id=?")
+          .get(task.id)?.receipt_json,
+      ),
+    );
+    assert.equal(receipt[1].correct, false);
+    assert.equal(receipt[1].correction.value, task.items[1].answer);
+    assert.equal(
+      db
+        .prepare("SELECT status FROM daily_checklist_items WHERE id=?")
+        .get(task.id)?.status,
+      "completed",
+    );
+  }
+  assert.equal(
+    (await (await request("state", {})).json()).children[0].starsCount,
+    12,
+  );
+});

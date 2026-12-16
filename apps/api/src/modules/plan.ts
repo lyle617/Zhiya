@@ -8,8 +8,9 @@ import { courses, units, dateKey, type Services } from "../context.ts";
 import { InputError } from "@zhiya/shared";
 import { registry } from "@zhiya/practice-plugins";
 import { fingerprint } from "../questions.ts";
-import { plan } from "@zhiya/shared";
-type Child = { id: string; grade: number; term: string };
+import { generateSet } from "./games.ts";
+import { plan, drillNames } from "@zhiya/shared";
+type Child = { interests: string; id: string; grade: number; term: string };
 import { publicItem, generate } from "../questions.ts";
 import { dictationItem } from "../growth.ts";
 export function planRoutes({ db, tasks, provider, authorize }: Services) {
@@ -39,41 +40,48 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
       const ready = [];
       for (const item of data.items) {
         if (item.kind === "interactive_drill") {
-          const plugin = registry.get("math.calc_choice")!;
+          const type = item.pluginType ?? "math.calc_choice";
+          const plugin = registry.get(type)!;
+          const gameMode =
+            item.gameMode ??
+            (p.interests?.includes("恐龙")
+              ? "dino_bridge"
+              : p.interests?.includes("乐高")
+                ? "lego_tower"
+                : "dino_bridge");
           const lesson = courses.find(
-            (u: any) =>
+            (u) =>
               u.id === item.unit &&
-              u.subject === "数学" &&
               u.grade === p.grade &&
-              u.term === p.term,
+              u.term === p.term &&
+              u.subject === plugin.subject,
           );
-          const items = Array.from({ length: item.count }, (_, i) => {
-            const seed =
-              Number.parseInt(fingerprint(data.key).slice(0, 6), 16) + i;
-            const expression =
-              lesson?.id === "cnm_p039"
-                ? i + 1 + "×" + ((seed % 5) + 2)
-                : undefined;
-            const q = plugin.generate({
-              grade: p.grade,
-              term: p.term,
-              expression,
-              seed,
-            });
+          const seed = Number.parseInt(fingerprint(data.key).slice(0, 6), 16);
+          const items = generateSet(db, p.id, p, {
+            type,
+            seed,
+            count: item.count,
+            unit: lesson?.id,
+          }).map((q) => {
             return {
               ...q,
-              subject: "数学",
+              pluginType: type,
+              gameMode,
+              subject: plugin.subject,
               type: "选择",
-              unit: lesson?.id ?? "math.calc_choice",
+              unit: lesson?.id ?? type,
               key: fingerprint(q.stem),
               source: "互动闯关",
-              explanation: "先看运算符号，再检查计算过程。",
+              explanation:
+                plugin.subject === "语文"
+                  ? "逐字拼读，再检查声调。"
+                  : "先看运算符号，再检查计算过程。",
             };
           });
           ready.push({
             id: randomUUID(),
             kind: item.kind,
-            title: "计算题选答案",
+            title: drillNames[type],
             items: JSON.stringify(items),
           });
           continue;

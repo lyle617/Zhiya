@@ -22,6 +22,9 @@ export function family({
   lastGuide,
 }: Services) {
   function present(snapshots: TaskRow[], role: string | null) {
+    const gameProgress = db.prepare(
+      "SELECT count(*) n FROM drill_games g,json_each(g.cards_json) card WHERE g.task_id=? AND g.child_id=? AND (json_extract(card.value,'$.first.correct') OR json_extract(card.value,'$.first.correction') IS NOT NULL)",
+    );
     return snapshots.map((t) => {
       const items = JSON.parse(t.items);
       const progress = JSON.parse(t.progress);
@@ -30,6 +33,12 @@ export function family({
         child: t.child,
         day: t.day,
         kind: t.kind,
+        pluginType: items[0]?.pluginType,
+        gameMode: items[0]?.gameMode,
+        solvedCount:
+          t.kind === "interactive_drill" && !progress.length
+            ? Number(gameProgress.get(t.id, t.child)?.n)
+            : undefined,
         title: t.title,
         created: t.created,
         progress,
@@ -73,6 +82,7 @@ export function family({
           ...ChildProfile.parse({
             id: p.id,
             name: p.name,
+            starsCount: p.starsCount,
             grade: p.grade,
             term: p.term,
             minutes: p.minutes,
