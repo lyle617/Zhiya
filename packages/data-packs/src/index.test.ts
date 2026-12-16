@@ -134,3 +134,75 @@ test("单字符串请求、400 兼容、429/503 退避、缓存复用与离线�
   );
   local.db.close();
 });
+
+test("长期路由密文可在重启后使用，地址变化时拒绝解密", async (t) => {
+  const { savedEmbedding } = await import("./runtime.ts");
+  const { createCipheriv, scryptSync, randomBytes } =
+    await import("node:crypto");
+  const dir = mkdtempSync(join(tmpdir(), "zhiya-route-"));
+  const original = process.env.MASTER_SECRET;
+  t.after(() => {
+    if (original === undefined) delete process.env.MASTER_SECRET;
+    else process.env.MASTER_SECRET = original;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const file = join(dir, "family.db");
+  const secret = randomBytes(32).toString("hex");
+  process.env.MASTER_SECRET = secret;
+  const salt = randomBytes(16),
+    iv = randomBytes(12);
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    scryptSync(secret, salt, 32),
+    iv,
+  );
+  const url = "https://example.invalid/v1";
+  cipher.setAAD(Buffer.from("embedding|" + url));
+  const encrypted = Buffer.concat([cipher.update("fake"), cipher.final()]);
+  const bytes = Buffer.concat([salt, iv, cipher.getAuthTag(), encrypted]);
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TABLE ai_route_configs(task_key,model_id,base_url,encrypted_api_key,timeout_ms)",
+  );
+  db.prepare("INSERT INTO ai_route_configs VALUES('embedding',?,?,?,5000)").run(
+    GOOGLE_MODEL,
+    url,
+    bytes.toString("base64"),
+  );
+  assert.equal(savedEmbedding(file)?.apiKey, "fake");
+  db.exec("UPDATE ai_route_configs SET base_url='https://other.invalid'");
+  assert.throws(() => savedEmbedding(file));
+});
+
+test("每日配额耗尽时保留断点并停止重试", async (t) => {
+  const { embedWithApi } = await import("./embedding.ts");
+  const fetcher = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      {
+        error: {
+          details: [
+            {
+              violations: [
+                {
+                  quotaId:
+                    "EmbedContentRequestsPerDayPerProjectPerModel-FreeTier",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { status: 429 },
+    ),
+  );
+  await assert.rejects(
+    embedWithApi("数学", {
+      apiKey: "mock",
+      baseUrl: "https://example.invalid",
+      model: GOOGLE_MODEL,
+    }),
+    /日额度/,
+  );
+  assert.equal(fetcher.mock.callCount(), 1);
+});

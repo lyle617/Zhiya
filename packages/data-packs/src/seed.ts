@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
 import {
@@ -15,6 +16,7 @@ import edges from "./edges.json" with { type: "json" };
 import { indexChunk, initIndex } from "./vectors.ts";
 import {
   LOCAL_MODEL,
+  GOOGLE_URL,
   EMBEDDING_DIMS,
   embed,
   embedWithApi,
@@ -205,6 +207,21 @@ export async function buildSeed(
     writeFileSync(tmp, JSON.stringify(cache), { mode: 0o600 });
     renameSync(tmp, file);
   }
+  const rpm = Number(
+    process.env.EMBEDDING_RPM ||
+      (cloud.baseUrl.replace(/\/+$/, "") === GOOGLE_URL.slice(0, -1) ? 95 : 0),
+  );
+  if (!Number.isFinite(rpm) || rpm < 0)
+    throw Error("EMBEDDING_RPM 必须是非负数");
+  let nextRequest = 0;
+  async function request(text: string) {
+    if (rpm) {
+      const at = Math.max(Date.now(), nextRequest);
+      nextRequest = at + Math.ceil(60000 / rpm);
+      await delay(at - Date.now());
+    }
+    return embedWithApi(text, cloud);
+  }
   async function worker() {
     while (!failed && cursor < total) {
       const i = cursor++;
@@ -224,7 +241,7 @@ export async function buildSeed(
       }
       let job = jobs.get(key);
       if (!job) {
-        job = embedWithApi(title + " " + content, cloud).then((vector) => {
+        job = request(title + " " + content).then((vector) => {
           cache[key] = Buffer.from(vector).toString("base64");
           computed++;
           if (computed % 50 === 0) {

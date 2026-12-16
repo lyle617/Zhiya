@@ -77,8 +77,28 @@ export async function embedWithApi(
       continue;
     }
     if ([429, 503].includes(res.status) && retries < 3) {
-      await res.body?.cancel();
-      await delay(300 * 2 ** retries++);
+      const details = await res.json().catch(() => null);
+      const info = details?.error?.details;
+      if (
+        res.status === 429 &&
+        Array.isArray(info) &&
+        info.some((d) =>
+          d.violations?.some((v: { quotaId?: string }) =>
+            v.quotaId?.includes("PerDay"),
+          ),
+        )
+      )
+        throw Error("向量服务日额度已用完 HTTP 429");
+      const hint = info?.find(
+        (d: { retryDelay?: string }) => d.retryDelay,
+      )?.retryDelay;
+      const seconds = Number.parseFloat(
+        res.headers.get("retry-after") ?? hint ?? "0",
+      );
+      const wait = Number.isFinite(seconds)
+        ? Math.min(60000, seconds * 1000)
+        : 0;
+      await delay(Math.max(wait, 300 * 2 ** retries++));
       continue;
     }
     if (!res.ok) throw Error("向量服务请求失败 HTTP " + res.status);

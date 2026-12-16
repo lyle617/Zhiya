@@ -1,19 +1,20 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { fileURLToPath } from "node:url";
-import { relative, join } from "node:path";
-import { existsSync, mkdirSync } from "node:fs";
+import { relative } from "node:path";
+import { mkdirSync } from "node:fs";
 import { createApp } from "./workbench.ts";
 import { configuredProvider } from "./provider.ts";
 import { configuredSpeech } from "./speech.ts";
+import { familyFile, readMasterSecret } from "@zhiya/data-packs";
 import { dataRoot } from "../../../practice/bank.mjs";
 
 const directory = process.env.DATA_DIR || dataRoot;
 mkdirSync(directory, { recursive: true });
-const legacy = join(directory, "family.sqlite");
+const master = readMasterSecret();
+if (master) process.env.MASTER_SECRET = master;
 const { app, close } = createApp(
-  process.env.FAMILY_DB_PATH ||
-    (existsSync(legacy) ? legacy : join(directory, "family.db")),
+  familyFile(directory),
   configuredProvider(),
   configuredSpeech(),
 );
