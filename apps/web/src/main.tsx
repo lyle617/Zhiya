@@ -431,14 +431,11 @@ function Workspace({
           </div>
         )}
         {isChild ? (
-          screen === "drill" ||
-          (screen === "task" &&
-            studying?.kind === "interactive_drill" &&
-            studying.pluginType) ? (
+          screen === "drill" ? (
             <Drills
               key={page}
-              type={studying?.pluginType ?? taskId}
-              task={studying ?? undefined}
+              type={taskId}
+              task={seq ? tasks.find((t) => t.id === seq) : undefined}
               exit={() => navigate("home")}
             />
           ) : studying ? (
@@ -493,7 +490,15 @@ function Workspace({
               tasks={tasks}
               today={state.today}
               elapsed={elapsed}
-              open={(id) => navigate("task:" + id)}
+              open={(id) => {
+                const task = tasks.find((t) => t.id === id);
+                // 跨天通关后，活跃列表会移除任务，游戏仍需保留结算画面。
+                navigate(
+                  task?.kind === "interactive_drill" && task.pluginType
+                    ? "drill:" + task.pluginType + ":" + id
+                    : "task:" + id,
+                );
+              }}
               pending={goals.reduce((n, g) => n + g.pending, 0)}
               due={
                 goals.filter(
@@ -609,8 +614,8 @@ function Workspace({
                 <span>
                   {t.title}
                   <small>
-                    {t.day} · {labels[t.kind]} · 完成 {t.progress.length}/
-                    {t.items.length}
+                    {t.day} · {labels[t.kind]} · {t.started && "已开始 · "}完成{" "}
+                    {t.solvedCount ?? t.progress.length}/{t.items.length}
                   </small>
                 </span>
                 <b>答对 {t.progress.filter((p) => p.correct).length} 题</b>

@@ -30,6 +30,7 @@ export function play(cue: Cue) {
   const ctx = context;
   if (!ctx || muted()) return;
   try {
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     notes[cue].forEach((hz, i) => {
       const tone = ctx.createOscillator(),
         volume = ctx.createGain();

@@ -47,7 +47,10 @@ export function MatchPairs({
             aria-pressed={left === i}
             onClick={() => select(left === i ? undefined : i, right)}
           >
-            {q.stem.replace(/^选出「?|」?的拼音$| 对应的字词$|＝□$/g, "")}
+            {q.stem.replace(
+              /^选出「?\s*|」?的拼音$| 对应的字词$|＝□$|＝（商和余数）$/g,
+              "",
+            )}
           </button>
         ))}
       </div>

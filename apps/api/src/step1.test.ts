@@ -388,3 +388,65 @@ test("三类派单兴趣推荐、断点恢复、乱序完成与重复提交只�
     12,
   );
 });
+
+for (const first of ["未作答", "答错", "答对"] as const) {
+  test("闯关撤回与家长回执：首题" + first, async (t) => {
+    const { request, db } = fixture(t);
+    const state = async () => (await request("state", {})).json();
+    const child = (await state()).childId;
+    const type = "math.calc_choice";
+    const plan = await request("plan", {
+      key: crypto.randomUUID(),
+      child,
+      items: [
+        {
+          kind: "interactive_drill",
+          unit: type,
+          pluginType: type,
+          mode: "bank",
+          count: 4,
+        },
+      ],
+    });
+    assert.equal(plan.status, 200);
+    const [task] = (await state()).tasks;
+    const pin = "123456";
+    await request("switch", { child, pin });
+    const { items } = await (
+      await request("drills/batch", {
+        taskId: task.id,
+        type,
+        seed: 1,
+        count: 4,
+      })
+    ).json();
+    if (first !== "未作答") {
+      const answer = task.items[first === "答对" ? 0 : 1].answer;
+      const submitted = await request("drills/submit", {
+        id: items[0].id,
+        answer,
+      });
+      assert.equal((await submitted.json()).correct, first === "答对");
+    }
+    await request("unlock", { pin });
+    const parent = await state();
+    assert.equal(parent.role, "parent");
+    const [receipt] = parent.tasks;
+    assert.equal(receipt.solvedCount, first === "答对" ? 1 : 0);
+    assert.equal(receipt.started, first !== "未作答");
+    const cancel = await request("cancel", { task: task.id });
+    if (first === "未作答") {
+      assert.equal(cancel.status, 200);
+      assert.equal((await state()).tasks.length, 0);
+      return;
+    }
+    assert.equal(cancel.status, 422);
+    assert.equal((await cancel.json()).error, "孩子已经开始，请刷新查看。");
+    assert.equal((await state()).tasks[0].id, task.id);
+    assert.ok(
+      db
+        .prepare("SELECT id FROM drill_games WHERE task_id=? AND child_id=?")
+        .get(task.id, child),
+    );
+  });
+}

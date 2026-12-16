@@ -463,7 +463,13 @@ export function Receipt({
       </div>
       {!preview && (
         <div className="sheet stack screen">
-          <h2>{task.title}</h2>
+          <div className="line">
+            <h2>{task.title}</h2>
+            <span className="muted">
+              {task.started && "已开始 · "}完成{" "}
+              {task.solvedCount ?? task.progress.length}/{task.items.length}
+            </span>
+          </div>
           {task.items.map((item, i) => (
             <div className="print-row" key={i}>
               <p>
@@ -514,7 +520,7 @@ export function Receipt({
           ))}
         </div>
       )}
-      {!task.progress.length && (
+      {!task.progress.length && !task.started && !task.solvedCount && (
         <button className="soft screen" onClick={remove}>
           <Trash2 />
           撤回任务

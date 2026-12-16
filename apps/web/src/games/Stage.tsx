@@ -113,7 +113,11 @@ export function Stage({
   total: number;
   wrong?: boolean;
 }) {
+  total = Math.max(1, total);
+  value = Math.max(0, Math.min(value, total));
   const tower = mode === "lego_tower";
+  const layers = Math.min(10, total);
+  const built = Math.floor((value * layers) / total);
   return (
     <div
       role="progressbar"
@@ -128,11 +132,11 @@ export function Stage({
           <i className="sun" />
           <i className="cloud" />
           <div className={"stack-base" + (wrong ? " wobble" : "")}>
-            {Array.from({ length: value }, (_, i) => (
+            {Array.from({ length: built }, (_, i) => (
               <div
                 className="brick"
                 key={i}
-                style={{ height: Math.min(38, 122 / total) }}
+                style={{ height: Math.min(38, 122 / layers) }}
               >
                 {[0, 1, 2, 3].map((n) => (
                   <i key={n} />

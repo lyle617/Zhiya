@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   gameNames,
   gameMode,
   drillType,
   drillNames,
   type GameMode,
+  type DrillType,
 } from "@zhiya/shared";
 import {
   ArrowLeft,
@@ -25,16 +26,29 @@ import {
 import { muted, enableSound, play, toggleMute } from "./sound";
 import { Stage } from "./Stage";
 import { MatchPairs, type Board, type Feedback } from "./MatchPairs";
-export function Drills({
-  type,
-  task,
-  exit,
-}: {
-  type: string;
-  task?: Task;
-  exit: () => void;
-}) {
-  const plugin = drillType.parse(type);
+type GameProps = { task?: Task; exit: () => void };
+export function Drills({ type, ...props }: GameProps & { type: string }) {
+  const plugin = drillType.safeParse(type);
+  if (!plugin.success)
+    return (
+      <section className="child stack">
+        <p role="alert">这个闯关题型暂不可用。</p>
+        <button className="soft" onClick={props.exit}>
+          <ArrowLeft />
+          回清单
+        </button>
+      </section>
+    );
+  return <Game plugin={plugin.data} {...props} />;
+}
+
+function refreshProgress() {
+  void cache.invalidateQueries({ queryKey: ["receipts"] });
+  void cache.invalidateQueries({ queryKey: ["family"] });
+}
+
+function Game({ plugin, task, exit }: GameProps & { plugin: DrillType }) {
+  const pending = useRef<ReturnType<typeof submitDrill> | null>(null);
   const [mode, setMode] = useState<GameMode>(
     () =>
       task?.gameMode ??
@@ -63,13 +77,22 @@ export function Drills({
   const question = board?.items[active];
   const pairs = mode === "match_pairs";
   const locked = busy || !!feedback;
+  // 切换轮次或离开时再同步，离开时仍在提交则等服务端写完。
+  useEffect(
+    () => () => {
+      if (pending.current)
+        void pending.current.then(refreshProgress, refreshProgress);
+      else refreshProgress();
+    },
+    [run],
+  );
   useEffect(() => {
     let live = true;
     async function load() {
       if (run.redo) {
         const items = await Promise.all(
           run.redo.map(async (id) => {
-            const item = await generateDrill(type, run.seed, id);
+            const item = await generateDrill(plugin, run.seed, id);
             return { ...item, matched: undefined, missedId: undefined };
           }),
         );
@@ -90,7 +113,7 @@ export function Drills({
     return () => {
       live = false;
     };
-  }, [run, reload, plugin, type]);
+  }, [run, reload, plugin]);
   useEffect(() => {
     if (!feedback) return;
     if (!feedback.correct && !pairs) return;
@@ -114,13 +137,14 @@ export function Drills({
     fail("");
     setTip("");
     try {
-      const result = await submitDrill(item.id, value);
+      pending.current = submitDrill(item.id, value);
+      const result = await pending.current;
       const updated = { ...item };
       if (result.correct) updated.matched = value;
       else {
         updated.missedId ??= item.id;
         if (result.game?.retryId) updated.id = result.game.retryId;
-        else updated.id = (await generateDrill(type, run.seed, item.id)).id;
+        else updated.id = (await generateDrill(plugin, run.seed, item.id)).id;
       }
       show({
         ...board,
@@ -141,14 +165,10 @@ export function Drills({
             ? "place"
             : "right",
       );
-      if (run.assignment || result.game?.complete) {
-        if (result.game?.complete)
-          void cache.invalidateQueries({ queryKey: ["receipts"] });
-        void cache.invalidateQueries({ queryKey: ["family"] });
-      }
     } catch (e) {
       fail((e as Error).message);
     } finally {
+      pending.current = null;
       wait(false);
     }
   }
@@ -218,7 +238,11 @@ export function Drills({
               <h2 role="status">
                 <Star />
                 本轮完成 ·{" "}
-                {mode === "lego_tower" ? "积木塔完工了！" : "顺利到岸！"}
+                {mode === "bubble_pop"
+                  ? "泡泡全破啦！"
+                  : mode === "lego_tower"
+                    ? "积木塔完工了！"
+                    : "顺利到岸！"}
               </h2>
               <p>
                 首答正确 {total - missed.length} / {total} 题
@@ -245,7 +269,14 @@ export function Drills({
               <div className="line">
                 <h2 className="stem">
                   {pairs ? (
-                    <span role="status" className="pair-prompt">
+                    <span
+                      role="status"
+                      className={
+                        tip && !feedback?.correct
+                          ? "pair-prompt pair-hint"
+                          : "pair-prompt"
+                      }
+                    >
                       {tip || "找出对应的一对"}
                     </span>
                   ) : (

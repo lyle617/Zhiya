@@ -62,6 +62,7 @@ export type Item = {
 };
 export type Task = {
   solvedCount?: number;
+  started?: boolean;
   pluginType?: DrillType;
   gameMode?: GameMode;
   id: string;

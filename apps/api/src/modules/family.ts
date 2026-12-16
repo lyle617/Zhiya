@@ -23,11 +23,19 @@ export function family({
 }: Services) {
   function present(snapshots: TaskRow[], role: string | null) {
     const gameProgress = db.prepare(
-      "SELECT count(*) n FROM drill_games g,json_each(g.cards_json) card WHERE g.task_id=? AND g.child_id=? AND (json_extract(card.value,'$.first.correct') OR json_extract(card.value,'$.first.correction') IS NOT NULL)",
+      `SELECT count(json_extract(card.value, '$.first')) AS attempts,
+              count(*) FILTER (WHERE json_extract(card.value, '$.first.correct')
+                OR json_extract(card.value, '$.first.correction') IS NOT NULL) AS solved
+       FROM drill_games g, json_each(g.cards_json) card
+       WHERE g.task_id=? AND g.child_id=?`,
     );
     return snapshots.map((t) => {
       const items = JSON.parse(t.items);
       const progress = JSON.parse(t.progress);
+      const game =
+        t.kind === "interactive_drill" && progress.length < items.length
+          ? gameProgress.get(t.id, t.child)
+          : undefined;
       return {
         id: t.id,
         child: t.child,
@@ -35,10 +43,12 @@ export function family({
         kind: t.kind,
         pluginType: items[0]?.pluginType,
         gameMode: items[0]?.gameMode,
-        solvedCount:
-          t.kind === "interactive_drill" && !progress.length
-            ? Number(gameProgress.get(t.id, t.child)?.n)
-            : undefined,
+        solvedCount: game
+          ? Math.max(progress.length, Number(game.solved))
+          : undefined,
+        started: game
+          ? progress.length > 0 || Number(game.attempts) > 0
+          : undefined,
         title: t.title,
         created: t.created,
         progress,

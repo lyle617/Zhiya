@@ -739,12 +739,17 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
               >
                 <span>
                   {t.title}
-                  <small>{labels[t.kind]}</small>
+                  <small>
+                    {labels[t.kind]}
+                    {t.started && " · 已开始"}
+                  </small>
                 </span>
                 <b>
                   {completed(t)
                     ? "已完成"
-                    : t.progress.length + " / " + t.items.length}
+                    : (t.solvedCount ?? t.progress.length) +
+                      " / " +
+                      t.items.length}
                 </b>
                 <ChevronRight />
               </button>

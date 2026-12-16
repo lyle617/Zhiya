@@ -278,7 +278,15 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
       zValidator("json", z.object({ task: z.string().uuid() })),
       (c) => {
         const result = db
-          .prepare("DELETE FROM tasks WHERE id=? AND progress='[]'")
+          .prepare(
+            `DELETE FROM tasks
+            WHERE id=? AND progress='[]'
+              AND NOT EXISTS (
+                SELECT 1 FROM drill_games g, json_each(g.cards_json) card
+                WHERE g.task_id=tasks.id AND g.child_id=tasks.child
+                  AND json_extract(card.value, '$.first') IS NOT NULL
+              )`,
+          )
           .run(c.req.valid("json").task);
         if (!result.changes) throw new InputError("孩子已经开始，请刷新查看。");
         return c.json({ ok: true });

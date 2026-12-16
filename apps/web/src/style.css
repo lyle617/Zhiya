@@ -1265,6 +1265,13 @@
     font-size: 24px;
     overflow-wrap: anywhere;
   }
+  .pair-prompt.pair-hint {
+    background: var(--amber-bg);
+    color: #86470a;
+    border-left: 3px solid var(--amber);
+    padding-inline: 8px;
+    border-radius: 6px;
+  }
   .pair-prompt {
     font-size: 16px;
     line-height: 1.3;
