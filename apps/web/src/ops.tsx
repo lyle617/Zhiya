@@ -354,14 +354,20 @@ export function Ops() {
               />
             </label>
             <label>
-              API Key
+              {taskKey === "embedding"
+                ? "向量密钥 · 已配置 " +
+                  data.key_count +
+                  " 把（多把用逗号分隔）"
+                : "API Key"}
               <input
                 type="password"
                 name="key"
                 autoComplete="new-password"
                 placeholder={
                   data.encrypted
-                    ? "已加密，留空保留"
+                    ? taskKey === "embedding"
+                      ? "留空保留，填写后替换全部"
+                      : "已加密，留空保留"
                     : data.configured
                       ? "当前使用环境配置"
                       : "未配置"

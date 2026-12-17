@@ -700,3 +700,31 @@ test("从乘法口诀回溯相同加数连加的教研讲法", async (t) => {
     library.db.close();
   }
 });
+
+test("多密钥路由去重加密、留空保留与重启解密", async (t) => {
+  const { req, db, root } = setup(t);
+  const { savedEmbedding, embeddingKeys } = await import("@zhiya/data-packs");
+  const path = "admin/ai-routes/embedding";
+  const config = {
+    base_url: "https://test.invalid",
+    model_id: "gemini-embedding-2",
+    provider_type: "custom",
+  };
+  const response = await req(
+    path,
+    { ...config, api_key: "abc_test1,abc_test2,abc_test1" },
+    "PUT",
+  );
+  assert.equal((await response.json()).key_count, 2);
+  assert.equal((await (await req(path, config, "PUT")).json()).key_count, 2);
+  assert.ok(!(await (await req(path)).text()).includes("abc_test"));
+  assert.ok(
+    !JSON.stringify(
+      db.prepare("select * from ai_route_configs").all(),
+    ).includes("abc_test"),
+  );
+  assert.deepEqual(
+    embeddingKeys(savedEmbedding(join(root, "family.db"))!.apiKey),
+    ["abc_test1", "abc_test2"],
+  );
+});

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 export const EMBEDDING_DIMS = 768;
 export const LOCAL_MODEL = "zhiya-local-ngram-v2";
@@ -15,12 +16,13 @@ export type EmbeddingConfig = {
 export function embeddingConfig(
   env: Record<string, string | undefined>,
 ): EmbeddingConfig | undefined {
-  const apiKey = env.EMBEDDING_API_KEY || env.GEMINI_API_KEY;
+  const custom = env.EMBEDDING_API_KEYS || env.EMBEDDING_API_KEY;
+  const apiKey = custom || env.GEMINI_API_KEYS || env.GEMINI_API_KEY;
   if (!apiKey) return;
   // Google 专用密钥只发送到官方端点。
   return {
     apiKey,
-    baseUrl: (env.EMBEDDING_API_KEY && env.EMBEDDING_BASE_URL) || GOOGLE_URL,
+    baseUrl: (custom && env.EMBEDDING_BASE_URL) || GOOGLE_URL,
     model: env.EMBEDDING_MODEL || GOOGLE_MODEL,
   };
 }
@@ -47,7 +49,49 @@ export function embed(input: string, dims = EMBEDDING_DIMS) {
   }
   return quantizeInt8(values, dims);
 }
+export function embeddingKeys(value: string) {
+  return [...new Set(value.split(/[\s,，]+/).filter(Boolean))];
+}
+const blocked = new Map<string, { until: number; error: Error }>();
+
+class CredentialError extends Error {
+  readonly cooldown: number;
+  constructor(message: string, cooldown: number) {
+    super(message);
+    this.cooldown = cooldown;
+  }
+}
+
 export async function embedWithApi(
+  text: string,
+  config: EmbeddingConfig,
+): Promise<Int8Array> {
+  let last: Error | undefined;
+  const keys = embeddingKeys(config.apiKey);
+  if (keys.length === 1)
+    return requestVector(text, { ...config, apiKey: keys[0] });
+  for (const apiKey of keys) {
+    const id = createHash("sha256")
+      .update(JSON.stringify([config.baseUrl, config.model, apiKey]))
+      .digest("hex");
+    const block = blocked.get(id);
+    if (block && block.until > Date.now()) {
+      last = block.error;
+      continue;
+    }
+    blocked.delete(id);
+    try {
+      return await requestVector(text, { ...config, apiKey });
+    } catch (e) {
+      if (!(e instanceof CredentialError)) throw e;
+      blocked.set(id, { until: Date.now() + e.cooldown, error: e });
+      last = e;
+    }
+  }
+  throw last ?? Error("未配置向量密钥");
+}
+
+async function requestVector(
   text: string,
   config: EmbeddingConfig,
 ): Promise<Int8Array> {
@@ -68,40 +112,52 @@ export async function embedWithApi(
     }).catch(() => {
       throw Error("向量服务连接失败");
     });
-    if (
-      res.status === 400 &&
-      dimensions &&
-      /dimensions/i.test(await res.text())
-    ) {
-      dimensions = undefined;
-      continue;
-    }
-    if ([429, 503].includes(res.status) && retries < 3) {
-      const details = await res.json().catch(() => null);
-      const info = details?.error?.details;
+    if (!res.ok) {
+      const body = await res.text();
+      if (res.status === 400 && dimensions && /dimensions/i.test(body)) {
+        dimensions = undefined;
+        continue;
+      }
       if (
-        res.status === 429 &&
-        Array.isArray(info) &&
-        info.some((d) =>
-          d.violations?.some((v: { quotaId?: string }) =>
-            v.quotaId?.includes("PerDay"),
-          ),
-        )
+        [401, 402, 403].includes(res.status) ||
+        (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body))
       )
-        throw Error("向量服务日额度已用完 HTTP 429");
-      const hint = info?.find(
-        (d: { retryDelay?: string }) => d.retryDelay,
-      )?.retryDelay;
+        throw new CredentialError(
+          "向量凭据不可用 HTTP " + res.status,
+          15 * 60000,
+        );
+      let info: { retryDelay?: string; violations?: { quotaId?: string }[] }[] =
+        [];
+      try {
+        const details = JSON.parse(body)?.error?.details;
+        if (Array.isArray(details)) info = details;
+      } catch {
+        /* 非 JSON 错误仅记录状态码 */
+      }
+      const hint = info.find((d) => d.retryDelay)?.retryDelay;
       const seconds = Number.parseFloat(
         res.headers.get("retry-after") ?? hint ?? "0",
       );
+      if (
+        res.status === 429 &&
+        info.some((d) =>
+          d.violations?.some((v) => v.quotaId?.includes("PerDay")),
+        )
+      ) {
+        const cooldown =
+          Number.isFinite(seconds) && seconds > 0
+            ? seconds * 1000 + 1000
+            : 3600000;
+        throw new CredentialError("向量服务日额度已用完 HTTP 429", cooldown);
+      }
+      if (![429, 503].includes(res.status) || retries >= 3)
+        throw Error("向量服务请求失败 HTTP " + res.status);
       const wait = Number.isFinite(seconds)
         ? Math.min(60000, seconds * 1000)
         : 0;
       await delay(Math.max(wait, 300 * 2 ** retries++));
       continue;
     }
-    if (!res.ok) throw Error("向量服务请求失败 HTTP " + res.status);
     const data = await res.json().catch(() => {
       throw Error("向量服务响应无效");
     });

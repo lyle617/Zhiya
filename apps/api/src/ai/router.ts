@@ -1,5 +1,6 @@
 import {
   unseal,
+  embeddingKeys,
   embeddingConfig,
   embedWithApi,
   embed,
@@ -152,16 +153,26 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
           ? !!cloud
           : !!(env.OPENAI_MODEL && env.OPENAI_API_KEY && env.OPENAI_BASE_URL),
       encrypted: !!r?.encrypted_api_key,
+      key_count: vector
+        ? r
+          ? Number(fallback.key_count ?? 1)
+          : embeddingKeys(cloud?.apiKey ?? "").length
+        : undefined,
     };
   }
   function save(key: TaskKey, data: z.infer<typeof routeSchema>) {
     const prior = row(key);
     if (!secret)
       throw new InputError("请配置 MASTER_SECRET 后再保存模型密钥。");
+    const list =
+      key === "embedding" && data.api_key
+        ? embeddingKeys(data.api_key)
+        : undefined;
+    if (list && !list.length) throw new InputError("请填写有效的向量密钥");
     const token = data.api_key
       ? seal(
           secret,
-          Buffer.from(data.api_key),
+          Buffer.from(list ? list.join("\n") : data.api_key),
           key + "|" + data.base_url,
         ).toString("base64")
       : prior?.base_url === data.base_url
@@ -181,6 +192,13 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
       token,
       JSON.stringify({
         model: data.fallback_model,
+        key_count:
+          key === "embedding"
+            ? (list?.length ??
+              JSON.parse(String(prior?.fallback_config_json || "{}"))
+                .key_count ??
+              1)
+            : undefined,
         verifier_model:
           key === "vision_grade" ? data.verifier_model : undefined,
       }),

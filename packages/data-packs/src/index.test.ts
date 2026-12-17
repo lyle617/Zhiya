@@ -206,3 +206,53 @@ test("每日配额耗尽时保留断点并停止重试", async (t) => {
   );
   assert.equal(fetcher.mock.callCount(), 1);
 });
+
+test("日配额自动跳过，重复密钥去重，分钟限额保持当前密钥", async (t) => {
+  const { embedWithApi } = await import("./embedding.ts");
+  const calls: string[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      const auth = new Headers(init.headers).get("Authorization")!;
+      calls.push(auth);
+      if (auth === "Bearer full")
+        return Response.json(
+          {
+            error: {
+              details: [
+                { violations: [{ quotaId: "TokensPerDay" }] },
+                { retryDelay: "300s" },
+              ],
+            },
+          },
+          { status: 429 },
+        );
+      if (auth === "Bearer denied") return new Response(null, { status: 403 });
+      if (calls.length === 3)
+        return Response.json(
+          {
+            error: {
+              details: [{ violations: [{ quotaId: "RequestsPerMinute" }] }],
+            },
+          },
+          { status: 429 },
+        );
+      return Response.json({ data: [{ embedding: Array(768).fill(1) }] });
+    },
+  );
+  const config = {
+    apiKey: "full,full,denied\nspare",
+    baseUrl: "https://test.invalid",
+    model: GOOGLE_MODEL,
+  };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await embedWithApi("进位", config)).length, 768);
+  assert.deepEqual(calls, [
+    "Bearer full",
+    "Bearer denied",
+    "Bearer spare",
+    "Bearer spare",
+    "Bearer spare",
+  ]);
+});
