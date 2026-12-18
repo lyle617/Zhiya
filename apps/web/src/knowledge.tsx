@@ -264,8 +264,13 @@ export function Knowledge({
             <span>
               {c.title}
               <small>
-                {c.subject} · {c.section}{" "}
-                {c.page ? " · 第 " + c.page + " 页" : ""}
+                {c.subject} · {c.section}
+                {c.category ? " · " + c.category : ""}{" "}
+                {c.page
+                  ? (c.subject === "数学" ? " · 单元起始页 " : " · 第 ") +
+                    c.page +
+                    " 页"
+                  : ""}
               </small>
             </span>
             <b>{c.count} 题</b>

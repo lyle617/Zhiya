@@ -2,7 +2,32 @@ import { renderQrSvg, decodeQrFromCanvas } from "../src/qr.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { encodeAsrWav } from "@zhiya/shared";
-import { uuid } from "../src/api.ts";
+import { uuid, firstLesson, lessonLabel } from "../src/api.ts";
+
+test("一上默认从识字第一课开始，入学教育保留原顺序", () => {
+  const intro = {
+    id: "zh1a.intro-01",
+    section: "我上学了",
+    title: "我是中国人",
+    category: "入学教育",
+  };
+  const first = {
+    id: "zh1a.u01-literacy-01",
+    section: "第一单元",
+    title: "天地人",
+    category: "识字 1",
+  };
+  const lessons = [intro, first];
+  assert.equal(firstLesson(lessons), first);
+  assert.equal(lessonLabel(first), "第一单元 · 识字 1 天地人");
+  assert.equal(lessons[0], intro);
+  assert.equal(
+    firstLesson([{ id: "chinese.u01-reading-01", title: "小蝌蚪找妈妈" }])
+      .title,
+    "小蝌蚪找妈妈",
+  );
+  assert.equal(firstLesson([]), undefined);
+});
 
 test("HTTP 环境缺少 randomUUID 时仍生成合法且独立的 v4 UUID", (t) => {
   const original = Object.getOwnPropertyDescriptor(crypto, "randomUUID");

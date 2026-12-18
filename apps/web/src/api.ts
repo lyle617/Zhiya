@@ -42,6 +42,9 @@ export type Course = {
   grade: number;
   term: string;
   page: number;
+  category?: string;
+  reviewYear?: number;
+  subtitle?: string;
   terms: string[];
   method: string;
   goal: string;
@@ -99,6 +102,9 @@ export type State = {
     id: string;
     title: string;
     section: string;
+    category?: string;
+    subtitle?: string;
+    page?: number;
     words: number;
     types: string[];
   }[];
@@ -252,3 +258,23 @@ export const completed = (task: Task) =>
   task.progress.length === task.items.length;
 export const gradeName = (p: Profile) =>
   gradeNames[p.grade - 1] + "年级" + p.term + "册";
+
+type LessonLabel = Pick<
+  Course,
+  "id" | "section" | "title" | "category" | "subtitle"
+>;
+export function firstLesson<T extends LessonLabel>(lessons: T[]) {
+  return (
+    lessons.find(
+      (u) => u.category !== "入学教育" && !u.id.includes(".intro-"),
+    ) ?? lessons[0]
+  );
+}
+export function lessonLabel(u: LessonLabel) {
+  const lesson = [u.title, u.subtitle].filter(Boolean).join(" · ");
+  if (u.id.startsWith("cnm_"))
+    return [u.category, u.section, lesson].filter(Boolean).join(" · ");
+  return [u.section, [u.category, lesson].filter(Boolean).join(" ")].join(
+    " · ",
+  );
+}

@@ -151,6 +151,9 @@ export function family({
                 id: u.id,
                 title: u.title,
                 section: u.section,
+                category: u.category,
+                subtitle: u.subtitle,
+                page: u.page,
                 words: termsFor(db, childId, u).length,
                 types: [...new Set<string>(u.items.map((q: any) => q.type))],
               }))

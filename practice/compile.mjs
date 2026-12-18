@@ -1,3 +1,5 @@
+import {mathPractice,phonics,reading} from './supplement.mjs'
+import {calibrateBooks,orderCourses} from './textbooks.mjs'
 import fs from 'node:fs'
 import {arithmetic} from '../packages/math-sandbox/src/index.ts'
 import {DatabaseSync} from 'node:sqlite'
@@ -7,6 +9,7 @@ import {lessons} from './math.mjs'
 const json=name=>JSON.parse(fs.readFileSync(dataRoot+'sources/'+name,'utf8'))
 const books=JSON.parse(fs.readFileSync(dataRoot+'primary/resources.js','utf8').replace(/^const library = /,'').trim().replace(/;$/,''))
 const catalog=new DatabaseSync(dataRoot+'content.sqlite',{readOnly:true})
+calibrateBooks(books,catalog,dataRoot)
 const units=[]
 const audit=[]
 const clean=s=>s.normalize('NFKC').replace(/\s+/g,'').trim()
@@ -17,7 +20,7 @@ function add(unit,q){
 }
 function base(b,e){
   return {book:b.id,subject:b.subject,grade:b.grade,term:b.term,page:e?.printed,
-    pages:e?.pages||[],section:e?.section,items:[]}
+    pages:e?.pages||[],section:e?.section,items:[],reviewYear:2024,category:e?.category,subtitle:e?.subtitle}
 }
 
 // Strict allow-list for unchanged source wording and independent numeric recomputation.
@@ -177,4 +180,23 @@ function chinese(b){
   }
 }
 for(const b of books.filter(b=>b.subject==='语文'))chinese(b)
-export const bank={units,audit}
+const byId=new Map(units.map(unit=>[unit.id,unit]))
+for(const [id,stem,answer,explanation,options] of mathPractice){
+  const unit=byId.get('cnm_p'+String(id).padStart(3,'0'))
+  if(options)makeChoice(unit,stem,answer,options,'选择',explanation)
+  else add(unit,{stem,answer,explanation,type:'填空',source:'知芽编题 · '+unit.title,level:'应用'})
+}
+for(const [id,questions] of Object.entries(phonics)){
+  const unit=byId.get(id)
+  for(const [stem,answer,reason] of questions)makeChoice(unit,stem,answer,unit.title.split(/\s+/),'认读',reason)
+}
+for(const [id,passage,...questions] of reading){
+  const unit=byId.get(id)
+  for(const [question,answer,other] of questions){
+    makeChoice(unit,passage+question,answer,[other],'阅读理解','读一读「'+passage+'」，找出与问题对应的词语。答案是「'+answer+'」。')
+  }
+}
+for(const unit of units){
+  if(!unit.extension&&unit.items.length<6)throw Error('本课不足六题：'+unit.title)
+}
+export const bank={units:orderCourses(units),audit}

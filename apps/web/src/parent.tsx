@@ -11,7 +11,7 @@ import {
   gradeNames,
   gradeTrack,
 } from "@zhiya/shared";
-import type { Body } from "./api";
+import { type Body, firstLesson, lessonLabel } from "./api";
 import {
   Camera,
   Check,
@@ -251,7 +251,7 @@ export function LessonForm({
   const [ref, setRef] = useState(original || "");
   const [key, setKey] = useState(uuid);
   const current = list.filter((c) => c.subject === subject);
-  const topic = current.find((c) => c.id === id) || current[0];
+  const topic = current.find((c) => c.id === id) || firstLesson(current);
   const [problem, setProblem] = useState("");
   return (
     <form
@@ -330,11 +330,17 @@ export function LessonForm({
         >
           {current.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.section} · {c.title}
+              {lessonLabel(c)}
             </option>
           ))}
         </select>
       </label>
+      {topic?.reviewYear && (
+        <small className="muted">
+          人教版 · {topic.reviewYear} 年审核 ·{" "}
+          {topic.subject === "数学" ? "本单元起始页" : "课本"}第 {topic.page} 页
+        </small>
+      )}
       <label>
         练习场景
         <select
@@ -454,13 +460,11 @@ export function LessonForm({
 export function Parent({ child, state, tasks, send, open, finish }: Args) {
   const { navigate } = useView();
   const courses = arrange(state, child);
-  const math =
-    courses.find((c) => c.id === "cnm_p039") ||
-    courses.find((c) => c.subject === "数学")!;
+  const math = courses.find((c) => c.subject === "数学")!;
   const chinese = courses.find(
     (c) => c.subject === "语文" && c.terms.length >= 3,
   );
-  const practice = courses.find((c) => c.subject === "语文");
+  const practice = firstLesson(courses.filter((c) => c.subject === "语文"));
   const recent = tasks.filter((t) => t.day === state.today);
   const records = tasks
     .flatMap((t) => t.progress.map((p, i) => ({ ...p, item: t.items[i] })))

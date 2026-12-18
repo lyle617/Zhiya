@@ -27,6 +27,8 @@ import {
   completed,
   gradeName,
   needsCorrection,
+  firstLesson,
+  lessonLabel,
 } from "./api";
 
 export function Chinese({
@@ -41,7 +43,7 @@ export function Chinese({
   const options = lessons.filter((u) =>
     dictation ? u.words >= 3 : u.types.length,
   );
-  const [id, pick] = useState(options[0]?.id);
+  const [id, pick] = useState(firstLesson(options)?.id);
   const lesson = options.find((u) => u.id === id);
   const [topic, choose] = useState("");
   const current = lesson?.types.find((t) => t === topic) ?? lesson?.types[0];
@@ -58,7 +60,8 @@ export function Chinese({
             <select value={id} onChange={(e) => pick(e.target.value)}>
               {options.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.section} · {u.title}
+                  {lessonLabel(u)}
+                  {u.page ? " · 第 " + u.page + " 页" : ""}
                 </option>
               ))}
             </select>
