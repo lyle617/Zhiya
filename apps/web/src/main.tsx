@@ -1,3 +1,4 @@
+import { Poems } from "./poems";
 import { Knowledge } from "./knowledge";
 import { Ops } from "./ops";
 import { suspendActive } from "./coach";
@@ -431,7 +432,14 @@ function Workspace({
           </div>
         )}
         {isChild ? (
-          screen === "drill" ? (
+          screen === "poems" ? (
+            <Poems
+              key={child.id}
+              child={child.id}
+              cloudAsr={state.features.asr}
+              exit={() => navigate("home")}
+            />
+          ) : screen === "drill" ? (
             <Drills
               key={page}
               type={taskId}
@@ -441,6 +449,7 @@ function Workspace({
           ) : studying ? (
             <Study
               tutor={state.features.tutor}
+              cloudAsr={state.features.asr}
               key={page}
               task={studying}
               continuous={chain === "all"}
@@ -507,7 +516,7 @@ function Workspace({
                 ).length
               }
               start={(kind) =>
-                ["mistake", "growth"].includes(kind)
+                ["mistake", "growth", "poems"].includes(kind)
                   ? navigate(kind)
                   : ["dictation", "challenge"].includes(kind)
                     ? open(kind)
@@ -603,8 +612,29 @@ function Workspace({
               child={child}
               receipt={(id) => open("receipt:" + id)}
             />
+            {!!state.recitations.length && (
+              <section className="stack poem-records">
+                <h2>古诗背诵回执</h2>
+                {state.recitations.slice(0, 10).map((r) => (
+                  <div key={r.id} className="line">
+                    <b>《{r.title}》</b>
+                    <span>
+                      {r.mode === "voice" ? "语音背诵" : "诗句接龙"} ·{" "}
+                      {Math.round(r.accuracy * 100)}%
+                    </span>
+                    <small>
+                      {new Date(r.createdAt).toLocaleDateString("zh-CN", {
+                        timeZone: "Asia/Shanghai",
+                      })}
+                    </small>
+                  </div>
+                ))}
+              </section>
+            )}
             {tasks.length > 0 && <h2>练习回执</h2>}
-            {!tasks.length && <p className="muted">暂无练习记录</p>}
+            {!tasks.length && !state.recitations.length && (
+              <p className="muted">暂无练习记录</p>
+            )}
             {tasks.map((t) => (
               <button
                 key={t.id}

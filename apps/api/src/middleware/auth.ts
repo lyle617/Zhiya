@@ -66,6 +66,13 @@ export function auth(db: DatabaseSync) {
       s.child = "locked";
     c.set("child", s.child);
     c.set("token", token);
+    const crop =
+      c.req.method === "GET" &&
+      s.child &&
+      s.child !== "locked" &&
+      /^\/api\/uploads\/([\w-]+)\/crop-[a-f0-9]{64}\.jpeg$/.exec(
+        c.req.path,
+      )?.[1] === s.child;
     const allowed =
       s.child === "locked"
         ? ["state", "unlock"]
@@ -85,9 +92,15 @@ export function auth(db: DatabaseSync) {
             "hint",
             "self",
             "speech",
+            "asr",
+            "poems",
+            "poems/check",
+            "poems/complete",
+            "poems/speech",
           ];
     if (
       s.child &&
+      !crop &&
       !allowed.includes(c.req.path.slice(5)) &&
       !(
         s.child !== "locked" &&

@@ -23,6 +23,35 @@ export function tutor({
 }: Services) {
   return new Hono<Env>()
     .post(
+      "/api/asr",
+      zValidator(
+        "json",
+        z.object({
+          audio: z.string().max(7000000),
+          hint: z.string().trim().max(120).optional(),
+        }),
+      ),
+      async (c) => {
+        const { audio, hint } = c.req.valid("json");
+        const match =
+          /^data:(audio\/(?:webm|mp4|mpeg|ogg|wav)(?:;codecs=[^;,\r\n]+)?);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+            audio,
+          );
+        if (!match) throw new InputError("音频格式无效。");
+        const bytes = Buffer.from(match[2], "base64");
+        if (
+          !bytes.length ||
+          bytes.length > 5 * 1024 * 1024 ||
+          bytes.toString("base64").replace(/=+$/, "") !==
+            match[2].replace(/=+$/, "")
+        )
+          throw new InputError("请选择 5 MB 以内的录音。");
+        const text = await provider.transcribeAudio(bytes, match[1], hint);
+        authorize(c.get("token"), c.get("child"));
+        return c.json({ text });
+      },
+    )
+    .post(
       "/api/speech",
       zValidator(
         "json",

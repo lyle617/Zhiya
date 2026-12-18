@@ -2003,6 +2003,132 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
+
+  .crop-preview {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0 14px;
+    background: #fffdf8;
+  }
+  .crop-preview summary {
+    min-height: 52px;
+    line-height: 32px;
+    color: var(--sage);
+  }
+  .crop-preview img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 8px auto 16px;
+  }
+  .coach .voice-button {
+    min-height: 52px;
+    margin-top: 6px;
+    touch-action: manipulation;
+  }
+  .scratch .row {
+    gap: 8px;
+    margin-block: 8px;
+  }
+  .scratch .row button {
+    padding-inline: 12px;
+  }
+  .scratch button[aria-pressed="true"] {
+    background: var(--sage);
+    color: white;
+  }
+  .poem-entry {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .poem-entry svg:last-child {
+    margin-left: auto;
+  }
+  .poem-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .poem-list .child-row {
+    min-height: 78px;
+    background: #fffdf8;
+    border: 1px solid var(--border);
+  }
+  .poem-practice {
+    max-width: 720px;
+    margin: auto;
+  }
+  .verse {
+    text-align: center;
+    border-block: 1px solid var(--border);
+    padding: 18px 0;
+    background: #fffdf8;
+  }
+  .verse h1 {
+    font-size: 24px;
+  }
+  .verse .muted {
+    margin: 4px 0 14px;
+  }
+  .verse p:not(.muted) {
+    font:
+      600 26px/1.7 "Songti SC",
+      "STSong",
+      serif;
+    color: var(--muted);
+  }
+  .verse .verse-active {
+    background: var(--amber-bg);
+  }
+  .verse span {
+    display: inline-block;
+    min-width: 1.45em;
+    transition: color 0.2s;
+  }
+  .verse .matched {
+    color: var(--sage);
+  }
+  .verse .revealed {
+    color: #8f520b;
+    background: var(--amber-bg);
+  }
+  .verse-options button {
+    font-size: 19px;
+    min-height: 68px;
+  }
+  .poem-records .line {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  @media (max-width: 650px) {
+    .poem-list {
+      grid-template-columns: 1fr;
+    }
+    .poem-practice {
+      gap: 12px;
+    }
+    .poem-practice .line button {
+      padding-inline: 10px;
+    }
+    .verse {
+      padding: 12px 0;
+    }
+    .verse p:not(.muted) {
+      font-size: 22px;
+    }
+    .verse-options {
+      gap: 8px;
+    }
+    .verse-options button {
+      font-size: 17px;
+      padding: 8px 4px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .verse span {
+      transition: none;
+    }
+  }
 }
 
 @media print {

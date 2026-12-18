@@ -298,3 +298,5 @@ choice("math.calc_choice", "数学", (input) => {
     seed,
   );
 });
+
+export { matchPoemRecitation } from "./poems.ts";

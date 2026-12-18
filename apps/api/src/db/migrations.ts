@@ -244,6 +244,11 @@ CREATE TABLE IF NOT EXISTS ai_telemetry_logs (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS reflection_streaks(child_id TEXT REFERENCES children(id) ON DELETE CASCADE,topic TEXT,wins INTEGER NOT NULL,PRIMARY KEY(child_id,topic));
+CREATE TABLE IF NOT EXISTS poem_recitations(
+ id TEXT PRIMARY KEY, child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+ poem_id TEXT NOT NULL,title TEXT NOT NULL,mode TEXT NOT NULL,accuracy REAL NOT NULL,
+ hints_used INTEGER NOT NULL DEFAULT 0,stars_earned INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_poem_recitations_child ON poem_recitations(child_id,poem_id,created_at);
 CREATE TABLE IF NOT EXISTS drill_games (
  id TEXT PRIMARY KEY, child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
  task_id TEXT UNIQUE REFERENCES tasks(id) ON DELETE CASCADE, cards_json TEXT NOT NULL

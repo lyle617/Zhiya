@@ -1,3 +1,4 @@
+import { matchPoemRecitation } from "./poems.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { verify } from "@zhiya/math-sandbox";
@@ -86,4 +87,18 @@ test("同音形近错词可辨析，同音合法词不同时出现在选项中",
   const q = plugin.generate({ words: ["在", "再"] });
   assert.equal(q.options.length, 4);
   assert.ok(!q.options.includes("再"));
+});
+
+test("古诗按无调拼音有序匹配，漏字定位且保留后续命中", () => {
+  const lines = ["白毛浮绿水，", "红掌拨清波。"];
+  const pass = matchPoemRecitation(lines, "白猫服绿水！红掌拨清波");
+  assert.ok(pass.passed);
+  assert.equal(pass.accuracy, 1);
+  assert.equal(pass.nextHintChar, undefined);
+  const partial = matchPoemRecitation(lines, "白毛浮绿水红拨波");
+  assert.deepEqual(partial.matchedIndices, [0, 1, 2, 3, 4, 5, 7, 9]);
+  assert.equal(partial.accuracy, 0.8);
+  assert.equal(partial.passed, false);
+  assert.equal(partial.nextHintChar, "掌");
+  assert.equal(partial.nextLineIndex, 1);
 });

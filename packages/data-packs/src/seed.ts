@@ -1,3 +1,5 @@
+import poems from "./poems.json" with { type: "json" };
+export { poems };
 import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
@@ -89,6 +91,7 @@ function writeSeed(
   const db = new DatabaseSync(tmp, { allowExtension: true });
   try {
     db.exec(`CREATE TABLE knowledge_nodes(id TEXT PRIMARY KEY,subject TEXT,grade INTEGER,semester TEXT,title TEXT,meta_json TEXT);
+ CREATE TABLE poems(id TEXT PRIMARY KEY, grade INTEGER, term TEXT, title TEXT, author TEXT, dynasty TEXT, lines_json TEXT);
  CREATE TABLE knowledge_edges(from_node_id TEXT,to_node_id TEXT,relation TEXT,PRIMARY KEY(from_node_id,to_node_id));
  CREATE TABLE playbook_nodes(node_id TEXT,playbook_id TEXT,PRIMARY KEY(node_id,playbook_id));
  CREATE TABLE seed_questions(id TEXT PRIMARY KEY,node_id TEXT,stem_text TEXT,payload_json TEXT);
@@ -103,6 +106,17 @@ function writeSeed(
       pack.sha256,
       pack.kind,
     );
+    const poem = db.prepare("INSERT INTO poems VALUES(?,?,?,?,?,?,?)");
+    for (const p of poems)
+      poem.run(
+        p.id,
+        p.grade,
+        p.term,
+        p.title,
+        p.author,
+        p.dynasty,
+        JSON.stringify(p.lines),
+      );
     const question = db.prepare("INSERT INTO seed_questions VALUES(?,?,?,?)");
     for (const u of pack.units) {
       db.prepare("INSERT INTO knowledge_nodes VALUES(?,?,?,?,?,?)").run(

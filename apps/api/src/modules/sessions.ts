@@ -123,6 +123,11 @@ export function sessions(ctx: Services) {
           runId: z.string().uuid(),
           prompt: z.string().trim().min(1).max(300),
           stuck: z.boolean().optional(),
+          scratchImage: z
+            .string()
+            .max(2000000)
+            .regex(/^data:image\/(jpeg|png);base64,[\w+/=]+$/)
+            .optional(),
         }),
       ),
       (c) => {
@@ -180,7 +185,11 @@ export function sessions(ctx: Services) {
           anchor.task,
           anchor.index,
         );
-        message(sid, "user", input.prompt);
+        message(
+          sid,
+          "user",
+          (input.scratchImage ? "[附竖式草稿] " : "") + input.prompt,
+        );
         function interrupt(rendered?: string) {
           if (settled) return;
           settled = true;
@@ -214,6 +223,7 @@ export function sessions(ctx: Services) {
               history,
               previous: String(previous?.content || ""),
               prompt: input.prompt,
+              scratchImage: input.scratchImage,
               signal: control.signal,
               bind: (a) => {
                 current = a;

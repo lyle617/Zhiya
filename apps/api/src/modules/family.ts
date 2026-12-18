@@ -1,3 +1,4 @@
+import { recitations } from "./poems.ts";
 import { termsFor } from "./kb.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -54,6 +55,7 @@ export function family({
         progress,
         items: items.map((q: any, i: number) => ({
           ...publicItem(q),
+          cropFile: q.cropFile,
           subject:
             courses.find((u: any) => u.id === q.unit)?.subject ?? q.subject,
           guide: lastGuide(t.id, i),
@@ -117,6 +119,7 @@ export function family({
           vision: provider.available("vision_grade"),
           essay: provider.available("essay_grade"),
           tutor: provider.available("socratic_tutor"),
+          asr: provider.available("asr"),
         },
         children,
         childId,
@@ -223,6 +226,7 @@ export function family({
           : snapshots;
         return c.json({
           tasks: present(visible, role),
+          recitations: role || recent ? [] : recitations(db, childId),
           growth: recent ? growth.map((g) => ({ ...g, evidence: [] })) : growth,
           correctCount: growth.reduce(
             (n, g) => n + g.evidence.filter((e) => e.correct).length,

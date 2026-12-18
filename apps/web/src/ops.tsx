@@ -16,6 +16,7 @@ const names = {
   profile_reflect: "画像反思",
   essay_grade: "作文精批",
   embedding: "语义向量",
+  asr: "语音识别",
   variant_gen: "变式出题",
 };
 type Key = keyof typeof names;
@@ -322,7 +323,7 @@ export function Ops() {
               模型 ID
               <input required name="model" defaultValue={data.model_id} />
             </label>
-            {taskKey !== "embedding" && (
+            {taskKey !== "embedding" && taskKey !== "asr" && (
               <label>
                 备用模型
                 <input name="backup" defaultValue={data.fallback_model} />
@@ -338,7 +339,7 @@ export function Ops() {
                 />
               </label>
             )}
-            {taskKey !== "embedding" && (
+            {taskKey !== "embedding" && taskKey !== "asr" && (
               <label>
                 思考预算
                 <select name="thinking" defaultValue={data.thinking_budget}>

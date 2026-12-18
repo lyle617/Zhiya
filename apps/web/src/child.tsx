@@ -149,6 +149,53 @@ function TenFrame({ ones: [left, right] }: { ones: [number, number] }) {
     </div>
   );
 }
+function CropPreview({ childId, file }: { childId: string; file: string }) {
+  const [open, toggle] = useState(false);
+  const [src, setSrc] = useState("");
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let live = true,
+      url = "";
+    fail(false);
+    client.uploads[":childId"][":file"]
+      .$get({ param: { childId, file } })
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const blob = await r.blob();
+        if (live) {
+          url = URL.createObjectURL(blob);
+          setSrc(url);
+        }
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [open, childId, file]);
+  return (
+    <details
+      className="crop-preview"
+      onToggle={(e) => {
+        toggle(e.currentTarget.open);
+        if (!e.currentTarget.open) setSrc("");
+      }}
+    >
+      <summary>查看原卷错题图</summary>
+      {open &&
+        (error ? (
+          <p role="alert">切片暂时无法读取。</p>
+        ) : src ? (
+          <img alt="原卷错题切片" src={src} />
+        ) : (
+          <p role="status">正在加载…</p>
+        ))}
+    </details>
+  );
+}
 export function Study({
   task,
   send,
@@ -156,6 +203,7 @@ export function Study({
   correctionIndex,
   continuous,
   tutor,
+  cloudAsr,
   onCorrected,
 }: {
   task: Task;
@@ -164,6 +212,7 @@ export function Study({
   correctionIndex?: number;
   continuous: boolean;
   tutor: boolean;
+  cloudAsr: boolean;
   onCorrected: () => void;
 }) {
   const [index, setIndex] = useState(
@@ -177,6 +226,8 @@ export function Study({
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
   const hint = item.guide;
   const [asking, setAsking] = useState(false);
+  const [scratch, setScratch] = useState<{ key: string; image: string }>();
+  const [inspectBusy, setInspectBusy] = useState(false);
   const [localQuestion, setLocalQuestion] = useState("");
   async function requestHint() {
     setAsking(true);
@@ -394,6 +445,13 @@ export function Study({
           <h2>{task.title}</h2>
           <div className={item.dictation ? "broadcast stack" : "stack"}>
             <p className="stem">{item.stem}</p>
+            {item.cropFile && (
+              <CropPreview
+                key={key}
+                childId={task.child}
+                file={item.cropFile}
+              />
+            )}
             {correcting && (
               <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
             )}
@@ -462,6 +520,21 @@ export function Study({
                 自动朗读 · {auto ? "开" : "关"}
               </button>
             </div>
+          )}
+          {math && (
+            <Scratch
+              key={index}
+              defaultOpen={window.matchMedia("(min-width: 768px)").matches}
+              inspectBusy={inspectBusy}
+              onInspect={
+                tutor && !done && !item.dictation
+                  ? (image) => {
+                      setLocalQuestion("");
+                      setScratch({ key, image });
+                    }
+                  : undefined
+              }
+            />
           )}
         </div>
         <div className="answer-area stack">
@@ -579,6 +652,10 @@ export function Study({
               {tutor && localQuestion !== key ? (
                 <Coach
                   key={key}
+                  cloudAsr={cloudAsr}
+                  scratch={scratch?.key === key ? scratch.image : undefined}
+                  onConsume={() => setScratch(undefined)}
+                  onBusy={setInspectBusy}
                   task={task.id}
                   index={index}
                   onLocal={() => {
@@ -588,6 +665,15 @@ export function Study({
                 />
               ) : (
                 <>
+                  {tutor && (
+                    <button
+                      className="link"
+                      onClick={() => setLocalQuestion("")}
+                    >
+                      <Lightbulb />
+                      切回小芽 AI 老师
+                    </button>
+                  )}
                   {(!hint ||
                     hint.level === 1 ||
                     (hint.level === 2 && item.canExample)) && (
@@ -633,7 +719,6 @@ export function Study({
               )}
             </section>
           )}
-          {math && <Scratch key={index} />}
         </div>
       </div>
     </section>
@@ -759,6 +844,16 @@ export function ChildHome({
           </button>
         ))}
       </div>
+      <button
+        className="activity sage poem-entry"
+        onClick={() => start("poems")}
+      >
+        <BookOpen />
+        <span>
+          古诗抽背<small>语音背诵 · 诗句接龙</small>
+        </span>
+        <ChevronRight />
+      </button>
       <DrillLinks />
     </div>
   );

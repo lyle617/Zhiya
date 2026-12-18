@@ -49,6 +49,7 @@ export type Course = {
 };
 export type Profile = ChildProfile;
 export type Item = {
+  cropFile?: string;
   subject?: string;
   guide?: Guide;
   canExample?: boolean;
@@ -75,6 +76,10 @@ export type Task = {
   progress: Attempt[];
 };
 export type State = {
+  recitations: InferResponseType<
+    typeof client.history.$get,
+    200
+  >["recitations"];
   locked: boolean;
   role: "child" | "parent";
   children: Profile[];
@@ -99,7 +104,7 @@ export type State = {
   }[];
   hasPin: boolean;
   ai: boolean;
-  features: { vision: boolean; essay: boolean; tutor: boolean };
+  features: { vision: boolean; essay: boolean; tutor: boolean; asr: boolean };
   pack: string;
   reviews: {
     id: string;

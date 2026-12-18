@@ -53,40 +53,49 @@ async function mock(
         .map((m: { content: string }) => m.content)
         .join("\n"),
     );
+    if (input.model === "text-only" && content.includes("image_url")) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
     if (input.model === "bad") {
       res.writeHead(503);
       res.end();
       return;
     }
-    const reply = content.includes("根据小学教材范围出题")
-      ? JSON.stringify({
-          items: [2, 3, 4].map((n) => ({
-            unit: "cnm_p039",
-            type: "填空",
-            stem: "有" + n + "组卡片，每组有5张，一共多少张？",
-            answer: String(n * 5),
-            explanation: "用每组张数乘组数来计算。",
-          })),
-        })
-      : content.includes("逐题独立求解")
-        ? JSON.stringify({
-            items: [2, 3, 4].map((n) => ({
-              valid: true,
-              result: String(n * 5),
-            })),
-          })
-        : content.includes("生字词")
-          ? '["春天","月亮","天空"]'
-          : content.includes("box")
-            ? '[{"number":"1","stem":"3×4＝□","value":"11","answer":"12","clear":true,"box":[10,20,60,20]}]'
-            : content.includes("confidence")
-              ? (reflection ??
-                '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}')
-              : content.includes("追问测试")
-                ? "从右往左看看。"
-                : content.includes("辅导") || content.includes("伴学老师")
-                  ? "先找出题目里的条件。"
-                  : "OK";
+    const reply = content.includes("仅客观转写")
+      ? "个位的数字写在十位下面。"
+      : content.includes("请看看竖式")
+        ? "检查个位对齐了吗？"
+        : content.includes("根据小学教材范围出题")
+          ? JSON.stringify({
+              items: [2, 3, 4].map((n) => ({
+                unit: "cnm_p039",
+                type: "填空",
+                stem: "有" + n + "组卡片，每组有5张，一共多少张？",
+                answer: String(n * 5),
+                explanation: "用每组张数乘组数来计算。",
+              })),
+            })
+          : content.includes("逐题独立求解")
+            ? JSON.stringify({
+                items: [2, 3, 4].map((n) => ({
+                  valid: true,
+                  result: String(n * 5),
+                })),
+              })
+            : content.includes("生字词")
+              ? '["春天","月亮","天空"]'
+              : content.includes("box")
+                ? '[{"number":"1","stem":"3×4＝□","value":"11","answer":"12","clear":true,"box":[10,20,60,20]}]'
+                : content.includes("confidence")
+                  ? (reflection ??
+                    '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}')
+                  : content.includes("追问测试")
+                    ? "从右往左看看。"
+                    : content.includes("辅导") || content.includes("伴学老师")
+                      ? "先找出题目里的条件。"
+                      : "OK";
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     function send(delta: object, finish_reason: string | null = null) {
       res.write(
@@ -691,13 +700,21 @@ test("兴趣和微错因仅注入变式生成，独立求解不带画像", async
 });
 test("从乘法口诀回溯相同加数连加的教研讲法", async (t) => {
   const { root } = setup(t);
-  const { buildSeed, seedAt } = await import("@zhiya/data-packs");
+  const { buildSeed, seedAt, poems } = await import("@zhiya/data-packs");
   const file = join(root, "mini.db");
   const source = join(root, "sample.json");
   writeFileSync(source, encodePack("sample", sampleBank()));
   await buildSeed(file, { source, config: null });
   const library = seedAt(file);
   try {
+    const rows = library.db
+      .prepare("SELECT title,lines_json FROM poems ORDER BY id")
+      .all();
+    assert.equal(rows.length, 20);
+    assert.deepEqual(
+      rows.map((row) => [row.title, JSON.parse(String(row.lines_json))]),
+      poems.map((p) => [p.title, p.lines]),
+    );
     assert.equal(
       library.db
         .prepare("SELECT 1 FROM knowledge_nodes WHERE id='cnm_p038'")
@@ -952,4 +969,131 @@ test("云端过滤弱向量匹配且保留全文命中", async (t) => {
   stored[1] = 2;
   db.prepare("UPDATE kb_embeddings SET embedding=?").run(Buffer.from(stored));
   assert.equal((await search(ctx, 2, "语义相关", child))[0].id, id);
+});
+
+for (const fallback of [false, true]) {
+  test(
+    fallback ? "草稿转写后由纯文本模型辅导" : "多模态辅导直接读取草稿",
+    async (t) => {
+      const requests: string[] = [],
+        messages: string[] = [];
+      const base_url = await mock(t, requests, messages);
+      const { req, child, db } = setup(t, base_url);
+      if (fallback)
+        await req(
+          "admin/ai-routes/socratic_tutor",
+          {
+            provider_type: "custom",
+            base_url,
+            model_id: "text-only",
+            api_key: "test",
+          },
+          "PUT",
+        );
+      await req("plan", {
+        child,
+        key: randomUUID(),
+        items: [{ unit: "cnm_p039", kind: "sync", count: 3, mode: "bank" }],
+      });
+      const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
+      await req("switch", { child, pin: "123456" });
+      const { sid } = await (
+        await req("tutor/sessions", { task, index: 0 })
+      ).json();
+      const scratchImage =
+        "data:image/jpeg;base64," +
+        Buffer.from("test-scratch").toString("base64");
+      const res = await req("tutor/sessions/" + sid + "/stream", {
+        runId: randomUUID(),
+        prompt: "请看看竖式",
+        scratchImage,
+      });
+      const stream = await res.text();
+      assert.match(stream, /个位对齐/);
+      assert.match(requests[0], /进退位/);
+      assert.ok(messages[0].includes(scratchImage));
+      if (fallback) {
+        assert.match(messages[1], /仅客观转写/);
+        assert.match(messages[2], /个位的数字写在十位下面/);
+        assert.ok(!messages[2].includes("image_url"));
+      }
+      const saved = JSON.stringify(
+        db.prepare("SELECT * FROM tutor_messages").all(),
+      );
+      assert.match(saved, /附竖式草稿/);
+      assert.ok(!saved.includes(scratchImage.split(",")[1]));
+    },
+  );
+}
+test("ASR 加密配置、静音探测、孩子上传中文语音与额度", async (t) => {
+  const uploads: FormData[] = [];
+  const server = createServer(async (req, res) => {
+    assert.equal(req.url, "/v1/audio/transcriptions");
+    assert.equal(req.headers.authorization, "Bearer private-asr");
+    const parts: Buffer[] = [];
+    for await (const chunk of req) parts.push(chunk);
+    const form = await new Response(Buffer.concat(parts), {
+      headers: { "content-type": req.headers["content-type"]! },
+    }).formData();
+    uploads.push(form);
+    res.end(
+      JSON.stringify({
+        text: "  我该从哪里算起？ ",
+        usage: { total_tokens: 9 },
+      }),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const { req, child, db } = setup(t);
+  const config = {
+    base_url:
+      "http://127.0.0.1:" + (server.address() as { port: number }).port + "/v1",
+    model_id: "mock-asr",
+    provider_type: "custom",
+    api_key: "private-asr",
+  };
+  const saved = await req("admin/ai-routes/asr", config, "PUT");
+  assert.equal(saved.status, 200);
+  assert.ok(!(await saved.text()).includes(config.api_key));
+  assert.ok(
+    !String(
+      db.prepare("SELECT encrypted_api_key FROM ai_route_configs").get()
+        ?.encrypted_api_key,
+    ).includes(config.api_key),
+  );
+  assert.equal(
+    (await req("admin/ai-routes/test", { taskKey: "asr" })).status,
+    200,
+  );
+  const wav = Buffer.from(await (uploads[0].get("file") as File).arrayBuffer());
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.readUInt32LE(24), 16000);
+  await req("admin/telemetry", { calls: 2, tokens: 0 }, "PUT");
+  await req("switch", { child, pin: "123456" });
+  assert.equal((await (await req("state", {})).json()).features.asr, true);
+  const audio = {
+    audio: "data:audio/webm;codecs=opus;base64,YQ==",
+    hint: "咏鹅",
+  };
+  assert.equal(
+    (await (await req("asr", audio)).json()).text,
+    "我该从哪里算起？",
+  );
+  assert.equal(uploads[1].get("model"), config.model_id);
+  assert.equal(uploads[1].get("language"), "zh");
+  assert.equal(uploads[1].get("prompt"), audio.hint);
+  assert.equal((await req("asr", audio)).status, 422);
+  assert.equal(
+    db
+      .prepare(
+        "SELECT sum(input_tokens) n FROM ai_telemetry_logs WHERE task_key='asr'",
+      )
+      .get()?.n,
+    18,
+  );
 });

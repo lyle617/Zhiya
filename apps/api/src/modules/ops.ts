@@ -56,6 +56,22 @@ export function snapshot({ db, uploads }: Pick<Services, "db" | "uploads">) {
     rmSync(temp, { recursive: true, force: true });
   }
 }
+function silentWav() {
+  const bytes = Buffer.alloc(44 + 9600);
+  bytes.write("RIFF");
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(16000, 24);
+  bytes.writeUInt32LE(32000, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36);
+  bytes.writeUInt32LE(bytes.length - 44, 40);
+  return bytes;
+}
 export function ops(ctx: Services) {
   const { provider, db } = ctx;
   const telemetry = () => ({
@@ -85,7 +101,9 @@ export function ops(ctx: Services) {
     .post("/api/admin/ai-routes/test", zValidator("json", task), async (c) => {
       const now = Date.now();
       const { taskKey } = c.req.valid("json");
-      if (taskKey === "embedding") {
+      if (taskKey === "asr")
+        await provider.transcribeAudio(silentWav(), "audio/wav");
+      else if (taskKey === "embedding") {
         const result = await provider.embedText("小学生语义检索测试");
         if (
           result.model === LOCAL_MODEL ||

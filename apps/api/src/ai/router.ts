@@ -32,6 +32,7 @@ export const taskKeys = [
   "essay_grade",
   "variant_gen",
   "embedding",
+  "asr",
 ] as const;
 export type TaskKey = (typeof taskKeys)[number];
 const modelId = z
@@ -125,15 +126,27 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
     const r = row(key);
     const vector = key === "embedding";
     const cloud = vector ? embeddingConfig(env) : undefined;
+    const asr = key === "asr";
+    const model = asr
+      ? env.ASR_MODEL
+      : vector
+        ? cloud?.model
+        : env.OPENAI_MODEL;
+    const base = asr
+      ? env.ASR_BASE_URL
+      : vector
+        ? cloud?.baseUrl
+        : env.OPENAI_BASE_URL;
+    const apiKey = asr
+      ? env.ASR_API_KEY
+      : vector
+        ? cloud?.apiKey
+        : env.OPENAI_API_KEY;
     const fallback = JSON.parse(String(r?.fallback_config_json || "{}"));
     return {
       provider_type: String(r?.provider_type || "openai-compatible"),
-      model_id: String(
-        r?.model_id || (vector ? cloud?.model : env.OPENAI_MODEL) || "",
-      ),
-      base_url: String(
-        r?.base_url || (vector ? cloud?.baseUrl : env.OPENAI_BASE_URL) || "",
-      ),
+      model_id: String(r?.model_id || model || ""),
+      base_url: String(r?.base_url || base || ""),
       timeout_ms: Number(r?.timeout_ms || 45000),
       thinking_budget: String(
         r?.thinking_budget || (key === "profile_reflect" ? "low" : "off"),
@@ -147,11 +160,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
                 : (env.OPENAI_VERIFIER_MODEL ?? ""),
             )
           : "",
-      configured: r
-        ? !!r.encrypted_api_key
-        : vector
-          ? !!cloud
-          : !!(env.OPENAI_MODEL && env.OPENAI_API_KEY && env.OPENAI_BASE_URL),
+      configured: r ? !!r.encrypted_api_key : !!(model && base && apiKey),
       encrypted: !!r?.encrypted_api_key,
       key_count: vector
         ? r
@@ -293,6 +302,54 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
         );
       },
     };
+  }
+  async function transcribeAudio(
+    bytes: Uint8Array,
+    mimeType: string,
+    prompt?: string,
+  ): Promise<string> {
+    const config = settings("asr");
+    if (!config.configured) throw new InputError("请先配置语音识别。");
+    const saved = row("asr");
+    const key = saved
+      ? decrypted("asr", saved, config.base_url)
+      : env.ASR_API_KEY;
+    const form = new FormData();
+    const format = mimeType.split(";")[0].slice(6);
+    form.set(
+      "file",
+      new Blob([new Uint8Array(bytes)], { type: mimeType }),
+      "voice." + (format === "mpeg" ? "mp3" : format),
+    );
+    form.set("model", config.model_id);
+    form.set("language", "zh");
+    if (prompt) form.set("prompt", prompt);
+    const ticket = start("asr", config.model_id);
+    const signal = AbortSignal.timeout(config.timeout_ms);
+    try {
+      const response = await fetch(
+        config.base_url.replace(/\/+$/, "") + "/audio/transcriptions",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + key },
+          body: form,
+          signal,
+          redirect: "error",
+        },
+      );
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (typeof result.text !== "string") throw Error();
+      ticket.finish(
+        undefined,
+        undefined,
+        Number(result.usage?.total_tokens) || 0,
+      );
+      return result.text.trim();
+    } catch {
+      ticket.finish(undefined, signal.aborted ? "timeout" : "asr_failed");
+      throw new InputError("语音识别暂不可用，请再试一次。");
+    }
   }
   async function embedText(
     text: string,
@@ -482,6 +539,7 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
     call,
     hasVerifier,
     embedText,
+    transcribeAudio,
     available: (key: TaskKey) => settings(key).configured,
   };
 }

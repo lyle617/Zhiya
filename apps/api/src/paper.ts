@@ -131,7 +131,7 @@ export async function readPaper(
     : [];
   return reconcile(first, second);
 }
-export function paperAttempt(row: PaperLine, at: number) {
+export function paperAttempt(row: PaperLine, at: number, cropFile?: string) {
   if (!row.stem || !row.answer || !row.value || !row.unit)
     throw new InputError(
       "请补全第 " + row.number + " 题的题干、原答、答案和课次。",
@@ -146,6 +146,7 @@ export function paperAttempt(row: PaperLine, at: number) {
   return {
     item: {
       stem: row.stem,
+      cropFile,
       answer: row.answer,
       key: fingerprint(row.stem),
       unit: row.unit,

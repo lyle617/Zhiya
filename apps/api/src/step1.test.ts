@@ -450,3 +450,131 @@ for (const first of ["未作答", "答错", "答对"] as const) {
     );
   });
 }
+
+test("孩子仅可读取本人的 JPEG 原卷切片，任务保留文件名", async (t) => {
+  const { request, db } = fixture(t);
+  const child = (await (await request("state", {})).json()).childId;
+  const upload = async (kind: string) =>
+    (
+      await (
+        await request("uploads", {
+          childId: child,
+          kind,
+          image: "data:image/jpeg;base64,Yg==",
+        })
+      ).json()
+    ).file;
+  const file = await upload("crop"),
+    erased = await upload("erased");
+  const archive = await request("archive", {
+    id: crypto.randomUUID(),
+    child,
+    version: 0,
+    image: "data:image/jpeg;base64,YQ==",
+    publish: true,
+    crops: [file],
+    rows: [
+      {
+        number: "1",
+        unit: "cnm_p039",
+        stem: "3×4＝□",
+        answer: "12",
+        value: "11",
+        reason: "测试",
+        status: "accept",
+      },
+    ],
+  });
+  assert.equal(archive.status, 200);
+  const original = String(db.prepare("SELECT image FROM papers").get()?.image);
+  await request("switch", { child, pin: "123456" });
+  const [task] = (await (await request("state", {})).json()).tasks;
+  assert.equal(task.items[0].cropFile, file);
+  assert.equal(
+    await (await request("uploads/" + child + "/" + file)).text(),
+    "b",
+  );
+  for (const path of [
+    original,
+    child + "/" + erased,
+    crypto.randomUUID() + "/" + file,
+    child + "/" + file.replace(".jpeg", ".png"),
+  ])
+    assert.equal((await request("uploads/" + path)).status, 403);
+});
+test("古诗分册、同音、示范、回执幂等、每日奖励与多孩隔离", async (t) => {
+  let time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  const { request, db } = fixture(t);
+  const child = (await (await request("state", {})).json()).childId;
+  const other = (
+    await (
+      await request("profile", {
+        name: "小安",
+        grade: 1,
+        term: "上",
+        minutes: 15,
+        interests: "",
+      })
+    ).json()
+  ).id;
+  const list = async (path = "poems") =>
+    (await (await request(path)).json()).poems;
+  assert.equal((await list("poems?childId=" + other)).length, 6);
+  await request("switch", { child, pin: "123456" });
+  assert.equal((await request("poems?childId=" + other)).status, 403);
+  const poems = await list();
+  assert.equal(poems.length, 18);
+  const poemId = poems[0].id;
+  const check = await (
+    await request("poems/check", {
+      poemId,
+      spoken: "鹅鹅鹅曲项向天歌白猫服绿水红掌拨清波",
+    })
+  ).json();
+  assert.equal(check.accuracy, 1);
+  assert.equal(
+    (await (await request("poems/speech", { poemId, lineIndex: 2 })).json())
+      .fallbackText,
+    "白毛浮绿水，",
+  );
+  const submit = (id: string, accuracy = 1) =>
+    request("poems/complete", {
+      id,
+      poemId,
+      accuracy,
+      hintsUsed: 1,
+      mode: "voice",
+    }).then((r) => r.json());
+  assert.equal((await submit(crypto.randomUUID(), 0.7)).starsEarned, 0);
+  const id = crypto.randomUUID();
+  assert.equal((await submit(id)).starsEarned, 2);
+  assert.equal((await submit(id)).starsEarned, 2);
+  assert.equal((await submit(crypto.randomUUID())).starsEarned, 0);
+  assert.equal((await list())[0].bestAccuracy, 1);
+  await request("unlock", { pin: "123456" });
+  assert.equal(
+    (await (await request("history?childId=" + child)).json()).recitations
+      .length,
+    3,
+  );
+  assert.equal(
+    (await (await request("history?childId=" + other)).json()).recitations
+      .length,
+    0,
+  );
+  time += 86400001;
+  await request("state", {});
+  await request("unlock", { pin: "123456" });
+  await request("switch", { child });
+  assert.equal((await submit(crypto.randomUUID())).starsEarned, 1);
+  assert.equal(
+    db.prepare("SELECT stars_count FROM children WHERE id=?").get(child)
+      ?.stars_count,
+    3,
+  );
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM poem_recitations").get()?.n,
+    4,
+  );
+});

@@ -29,6 +29,12 @@ export function paper({
   return new Hono<Env>()
     .get("/api/uploads/:childId/:file", (c) => {
       const { childId, file } = c.req.param();
+      const active = c.get("child");
+      if (
+        active &&
+        (active !== childId || !/^crop-[a-f0-9]{64}\.jpeg$/.test(file))
+      )
+        return c.json({ error: "无权查看图片" }, 403);
       scope(childId);
       const data = uploads.read(childId, file);
       if (!data) return c.notFound();
@@ -128,7 +134,7 @@ export function paper({
           )
         )
           throw new InputError("请为第 " + r.number + " 题选择本册课次。");
-        accepted.push(paperAttempt(r, now));
+        accepted.push(paperAttempt(r, now, data.crops?.[i] ?? undefined));
         r.archived = true;
       }
       const digest = image ? fingerprint(image) : null;

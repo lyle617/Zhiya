@@ -1,3 +1,4 @@
+import { poemRoutes } from "./modules/poems.ts";
 import { sessions } from "./modules/sessions.ts";
 import { profiles } from "./modules/profiles.ts";
 import { startRunner } from "./workers/job-runner.ts";
@@ -44,6 +45,7 @@ export function createApp(
     .route("/", planRoutes(ctx))
     .route("/", paper(ctx))
     .route("/", tutor(ctx))
+    .route("/", poemRoutes(ctx))
     .route("/", growth(ctx))
     .route("/", drills(ctx));
   return {

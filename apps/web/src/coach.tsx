@@ -1,5 +1,6 @@
+import { useVoiceInput } from "./voice";
 import { useEffect, useRef, useState } from "react";
-import { MessagesSquare, Send, Lightbulb } from "lucide-react";
+import { MessagesSquare, Send, Lightbulb, Mic, Square } from "lucide-react";
 import { client, cache, uuid } from "./api";
 let suspend: (() => Promise<void>) | undefined;
 export async function suspendActive() {
@@ -13,7 +14,15 @@ export function Coach({
   task,
   index,
   onLocal,
+  cloudAsr,
+  scratch,
+  onConsume,
+  onBusy,
 }: {
+  cloudAsr: boolean;
+  scratch?: string;
+  onConsume: () => void;
+  onBusy: (busy: boolean) => void;
   task: string;
   index: number;
   onLocal: () => void;
@@ -28,6 +37,13 @@ export function Coach({
   }, [messages, busy]);
   const [question, ask] = useState("");
   const [editing, edit] = useState(false);
+  const voice = useVoiceInput({
+    cloudAsr,
+    onResult: (text) => {
+      edit(true);
+      ask(text.slice(0, 300));
+    },
+  });
   const [error, fail] = useState("");
   const [extra, added] = useState(false);
   const current = useRef<{
@@ -79,7 +95,16 @@ export function Coach({
       void stop("suspend").catch(() => {});
     };
   }, [sid]);
-  async function begin(prompt: string, stuck = false) {
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
+  useEffect(() => {
+    if (!scratch || !sid || busy || current.current) return;
+    onConsume();
+    void begin("请看看我的竖式，哪一步需要检查？", false, scratch);
+  }, [scratch, sid, busy]);
+  async function begin(prompt: string, stuck = false, scratchImage?: string) {
     if (!sid || current.current) return;
     const run = {
       runId: uuid(),
@@ -92,13 +117,16 @@ export function Coach({
     ask("");
     update((old) => [
       ...old.slice(-6),
-      { role: "user", text: prompt },
+      { role: "user", text: scratchImage ? "已发送草稿给小芽看" : prompt },
       { role: "assistant", text: "" },
     ]);
     fail("");
     try {
       const response = await endpoint.stream.$post(
-        { param: { sid }, json: { prompt, runId: run.runId, stuck } },
+        {
+          param: { sid },
+          json: { prompt, runId: run.runId, stuck, scratchImage },
+        },
         { init: { signal: run.controller.signal } },
       );
       if (!response.ok || !response.body) throw Error();
@@ -185,6 +213,25 @@ export function Coach({
         )}
         {busy && !messages.at(-1)?.text && <p role="status">小芽正在思考…</p>}
       </div>
+      <button
+        type="button"
+        className="soft voice-button"
+        disabled={!!voice.unavailableReason || voice.busy || busy || !sid}
+        onClick={() => (voice.listening ? voice.stop() : voice.start())}
+      >
+        {voice.listening ? <Square /> : <Mic />}
+        {voice.listening
+          ? "结束说话"
+          : voice.busy
+            ? "正在处理…"
+            : "点击开始说话"}
+      </button>
+      {voice.unavailableReason && (
+        <p className="muted" role="status">
+          {voice.unavailableReason}
+        </p>
+      )}
+      {voice.error && <p role="alert">{voice.error}</p>}
       {editing && (
         <form
           className="stack"
@@ -200,7 +247,10 @@ export function Coach({
             value={question}
             onChange={(e) => ask(e.target.value)}
           />
-          <button className="primary" disabled={!question.trim()}>
+          <button
+            className="primary"
+            disabled={!question.trim() || voice.listening || voice.busy}
+          >
             <Send />
             发送追问
           </button>

@@ -8,6 +8,8 @@ import {
   Undo2,
   Trash2,
   PencilLine,
+  Eraser,
+  Sparkles,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { listPlugins, useView } from "./api";
@@ -101,7 +103,49 @@ export function DrillLinks() {
   );
 }
 
-export function Scratch() {
+export function Scratch({
+  defaultOpen = false,
+  onInspect,
+  inspectBusy = false,
+}: {
+  defaultOpen?: boolean;
+  onInspect?: (jpeg: string) => void;
+  inspectBusy?: boolean;
+}) {
+  const [erase, tool] = useState(false);
+  const [hasInk, ink] = useState(false);
+  function updateInk() {
+    const node = board.current!;
+    ink(
+      node
+        .getContext("2d")!
+        .getImageData(0, 0, node.width, node.height)
+        .data.some((v) => v !== 0),
+    );
+  }
+  function inspect() {
+    const node = board.current!;
+    const output = document.createElement("canvas");
+    const scale = Math.min(1, 1024 / Math.max(node.width, node.height));
+    output.width = Math.round(node.width * scale);
+    output.height = Math.round(node.height * scale);
+    const ctx = output.getContext("2d")!;
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, node.width, node.height);
+    ctx.strokeStyle = "#dce1e5";
+    for (let x = 0; x < node.width; x += 80) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, node.height);
+    }
+    for (let y = 0; y < node.height; y += 80) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(node.width, y);
+    }
+    ctx.stroke();
+    ctx.drawImage(node, 0, 0);
+    onInspect?.(output.toDataURL("image/jpeg", 0.82));
+  }
   const board = useRef<HTMLCanvasElement>(null);
   const history = useRef<ImageData[]>([]);
   const pointer = useRef<number | null>(null);
@@ -125,7 +169,9 @@ export function Scratch() {
       if (history.current.length === 12) history.current.shift();
       history.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
       ctx.lineCap = "round";
-      ctx.lineWidth = 4;
+      ctx.globalCompositeOperation = erase ? "destination-out" : "source-over";
+      ctx.lineWidth = erase ? 42 : 4;
+      if (!erase) ink(true);
       ctx.strokeStyle = "#253d58";
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -134,11 +180,29 @@ export function Scratch() {
     ctx.stroke();
   }
   return (
-    <details className="scratch">
+    <details className="scratch" open={defaultOpen}>
       <summary>
         <PencilLine size={19} />
         方格草稿纸
       </summary>
+      <div className="row">
+        <button
+          className="soft"
+          aria-pressed={!erase}
+          onClick={() => tool(false)}
+        >
+          <PencilLine />
+          画笔
+        </button>
+        <button
+          className="soft"
+          aria-pressed={erase}
+          onClick={() => tool(true)}
+        >
+          <Eraser />
+          橡皮
+        </button>
+      </div>
       <canvas
         ref={board}
         className="scratch-grid"
@@ -147,7 +211,10 @@ export function Scratch() {
         aria-label="竖式草稿纸"
         onPointerDown={(e) => pen(e, true)}
         onPointerMove={(e) => pen(e, false)}
-        onLostPointerCapture={() => (pointer.current = null)}
+        onLostPointerCapture={() => {
+          pointer.current = null;
+          updateInk();
+        }}
       />
       <div className="row">
         <button
@@ -156,6 +223,7 @@ export function Scratch() {
             const previous = history.current.pop();
             if (previous)
               board.current!.getContext("2d")!.putImageData(previous, 0, 0);
+            updateInk();
           }}
         >
           <Undo2 />
@@ -166,11 +234,22 @@ export function Scratch() {
           onClick={() => {
             board.current!.getContext("2d")!.clearRect(0, 0, 800, 440);
             history.current = [];
+            ink(false);
           }}
         >
           <Trash2 />
           清空
         </button>
+        {onInspect && (
+          <button
+            className="primary"
+            disabled={!hasInk || inspectBusy}
+            onClick={inspect}
+          >
+            <Sparkles />
+            请小芽看草稿
+          </button>
+        )}
       </div>
     </details>
   );

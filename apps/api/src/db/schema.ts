@@ -432,3 +432,23 @@ export const reflectionStreaks = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.childId, t.topic] })],
 );
+
+export const poemRecitations = sqliteTable(
+  "poem_recitations",
+  {
+    id: text("id").primaryKey(),
+    childId: text("child_id")
+      .notNull()
+      .references(() => children.id, { onDelete: "cascade" }),
+    poemId: text("poem_id").notNull(),
+    title: text("title").notNull(),
+    mode: text("mode").notNull(),
+    accuracy: real("accuracy").notNull(),
+    hintsUsed: integer("hints_used").notNull().default(0),
+    starsEarned: integer("stars_earned").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_poem_recitations_child").on(t.childId, t.poemId, t.createdAt),
+  ],
+);
