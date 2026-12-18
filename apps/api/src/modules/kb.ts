@@ -148,6 +148,37 @@ function cosine(a: Int8Array, b: Int8Array) {
   }
   return sum / (Math.sqrt(aa * bb) || 1);
 }
+// 口语问句很少整句出现在教材中。对已按年级筛选的教研剧本匹配相邻字词。
+function playbookMatches(db: DatabaseSync, grade: number, query: string) {
+  const terms = new Set<string>();
+  for (const word of query
+    .normalize("NFKC")
+    .toLowerCase()
+    .match(/[\p{L}\d]+/gu) ?? []) {
+    for (let i = 0; i < word.length - 1; i++) terms.add(word.slice(i, i + 2));
+  }
+  if (!terms.size) return [];
+  const rows = db
+    .prepare(
+      "SELECT rowid,title,content FROM kb_chunks WHERE grade_min<=? AND grade_max>=? AND kb_track='pedagogy_playbook'",
+    )
+    .all(grade, grade);
+  return rows
+    .map((row) => {
+      const title = String(row.title).toLowerCase(),
+        body = String(row.content).toLowerCase();
+      let score = 0;
+      for (const term of terms) {
+        if (title.includes(term)) score += 2;
+        if (body.includes(term)) score++;
+      }
+      return { id: Number(row.rowid), score };
+    })
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.id - b.id)
+    .slice(0, 40)
+    .map((row) => row.id);
+}
 export async function search(
   {
     db,
@@ -241,18 +272,7 @@ export async function search(
     "SELECT * FROM kb_chunks c WHERE " + where + " AND rowid=?",
   );
   const threshold = readMeta(db).embedding_model === LOCAL_MODEL ? 0.1 : 0.38;
-  // 较长的剧本会被高频的短题干挤出全文候选，保留标题直接命中的讲法。
-  const methods =
-    !child && term.length >= 2
-      ? db
-          .prepare(
-            "SELECT c.rowid FROM kb_chunks c WHERE " +
-              where +
-              " AND c.kb_track='pedagogy_playbook' AND instr(c.title,?)>0 ORDER BY length(c.title),c.rowid LIMIT 40",
-          )
-          .all(...params, term)
-          .map((r) => Number(r.rowid))
-      : [];
+  const methods = child ? [] : playbookMatches(db, grade, term);
   return rrf([
     ids,
     ranked.filter((r) => r.score > threshold).map((r) => r.id),

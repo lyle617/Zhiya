@@ -30,6 +30,16 @@ const narrative = z.object({
   advice: prose,
   draft: z.array(z.unknown()).catch([]),
 });
+function parseWeekly(text: string) {
+  const start = text.indexOf("{"),
+    end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return;
+  try {
+    return narrative.safeParse(JSON.parse(text.slice(start, end + 1)));
+  } catch {
+    return;
+  }
+}
 const proposal = spec
   .pick({ kind: true, unit: true, count: true, pluginType: true })
   .extend({ reason: prose, count: z.union([z.literal(3), z.literal(4)]) });
@@ -106,11 +116,22 @@ function summarize(
     if (category && category !== "unknown")
       categories.set(category, (categories.get(category) ?? 0) + 1);
   }
+  const weak = new Set(counts.keys());
+  if (errors.length) {
+    for (const row of db
+      .prepare(
+        "SELECT DISTINCT node_id FROM mistakes WHERE child_id=? AND node_id IS NOT NULL AND lifecycle_state<>'green_leaf'",
+      )
+      .all(child))
+      weak.add(String(row.node_id));
+  }
   const method = errors.filter(
     ({ unit, category }) =>
       counts.get(unit)! >= 2 ||
       (categories.get(category) ?? 0) >= 2 ||
-      tracePrerequisiteGap(seed.db, unit, grade).length > 0,
+      tracePrerequisiteGap(seed.db, unit, grade).some((row) =>
+        weak.has(String(row.id)),
+      ),
   ).length;
   const stats = {
     first,
@@ -269,15 +290,8 @@ export function weekly({ db, provider, authorize }: Services) {
               courses: book.map(({ id, title }) => ({ id, title })),
             },
           );
-          const parsed = narrative.safeParse(
-            JSON.parse(
-              res.text.slice(
-                res.text.indexOf("{"),
-                res.text.lastIndexOf("}") + 1,
-              ),
-            ),
-          );
-          if (parsed.success) {
+          const parsed = parseWeekly(res.text);
+          if (parsed?.success) {
             const recommended = validate(parsed.data.draft);
             authorize(c.get("token"), null);
             return c.json({

@@ -178,7 +178,8 @@ export function paper({
           r.stem = q.stem;
           r.answer = q.answer;
           r.unit = q.unit;
-          r.reason = "已对齐原卷标准答案";
+          if (!r.reason.startsWith("已对齐原卷标准答案"))
+            r.reason = "已对齐原卷标准答案";
         }
         if (!publish || r.status !== "accept") continue;
         if (
@@ -233,8 +234,17 @@ export function paper({
           db.prepare(
             "UPDATE media_jobs SET result_summary_json=json_set(coalesce(result_summary_json,'{}'),'$.paperCode',?) WHERE child_id=? AND paper_id=?",
           ).run(paper.paperCode, child, id);
-          if (publish && accepted.length)
-            gradePaper(db, child, paper, correct, now);
+          if (publish) {
+            const resolved = new Set(
+              rows
+                .filter((row) => row.archived || row.status === "ignore")
+                .map((row) => row.number),
+            );
+            const allResolved = paper.items.every((item) =>
+              resolved.has(item.number),
+            );
+            gradePaper(db, child, paper, correct, now, allResolved);
+          }
         }
         const saveLine =
           db.prepare(`INSERT INTO grading_items(id,job_id,item_index,box_2d_json,crop_image_path,question_text,student_answer_raw,expected_answer,ai_verdict,parent_override,mapped_node_id)

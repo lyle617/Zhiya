@@ -77,10 +77,17 @@ async function read(
     : reading;
   const rows = z
     .array(schema)
-    .min(1)
+    .min(paper || code ? 0 : 1)
     .max(80)
     .parse(JSON.parse(raw.slice(start, raw.lastIndexOf("]") + 1)));
   return { code, rows };
+}
+function normalizeNumber(value: string) {
+  return value
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    .replace(/^[第题.、()]+|[第题.、()]+$/g, "")
+    .replace(/^0+(?=\d)/, "");
 }
 export function reconcile(
   first: Reading[],
@@ -88,12 +95,30 @@ export function reconcile(
   paper?: ExpectedPaper,
 ): PaperLine[] {
   if (paper) {
+    let matched = 0;
     const lines: PaperLine[] = [];
     for (const item of paper.items) {
-      const matches = first.filter((r) => r.number === item.number);
-      const checks = second.filter((r) => r.number === item.number);
+      const matches = first.filter(
+        (r) => normalizeNumber(r.number) === item.number,
+      );
+      const checks = second.filter(
+        (r) => normalizeNumber(r.number) === item.number,
+      );
       const q = matches[0] ?? checks[0];
-      if (!q) continue;
+      if (!q) {
+        lines.push({
+          number: item.number,
+          stem: item.stem,
+          answer: item.answer,
+          unit: item.unit,
+          value: "",
+          status: "pending",
+          archived: false,
+          reason: "已对齐原卷标准答案，未识读到作答，请核对或忽略",
+        });
+        continue;
+      }
+      matched++;
       const calc = arithmetic(item.stem);
       const conflict = calc && !verify(item.stem, item.answer).correct;
       const ready =
@@ -119,7 +144,7 @@ export function reconcile(
           (conflict ? "，算式复算不一致" : ready ? "" : "，请核对原答"),
       });
     }
-    if (!lines.length) throw new InputError("没有识读到对应的原卷题号。");
+    if (!matched) throw new InputError("没有识读到对应的原卷题号。");
     return lines;
   }
   const count = (list: Reading[], n: string) =>

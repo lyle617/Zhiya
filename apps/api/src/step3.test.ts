@@ -1,3 +1,4 @@
+import { reconcile } from "./paper.ts";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
@@ -1250,6 +1251,8 @@ test("扫码识读以原卷为准，发布原子更新错题、复习卡和卷�
     "纸笔练习",
     JSON.stringify([
       { stem, unit: "cnm_p039", answer: "11", explanation: "秘密讲解" },
+      { stem: "3×4＝□", unit: "cnm_p039", answer: "12" },
+      { stem: "3×5＝□", unit: "cnm_p039", answer: "15" },
     ]),
     "[]",
     Date.now(),
@@ -1275,6 +1278,16 @@ test("扫码识读以原卷为准，发布原子更新错题、复习卡和卷�
   const page = await (await req("paper", { id, child })).json();
   assert.equal(page.paperCode, paperCode);
   const row = page.rows[0];
+  assert.deepEqual(
+    page.rows.map((r: { number: string }) => r.number),
+    ["1", "2", "3"],
+  );
+  assert.equal(page.rows[1].value, "");
+  assert.equal(page.rows[1].status, "pending");
+  assert.equal(
+    page.rows[1].reason,
+    "已对齐原卷标准答案，未识读到作答，请核对或忽略",
+  );
   assert.equal(row.stem, stem);
   assert.equal(row.answer, "11");
   assert.match(row.reason, /已对齐原卷标准答案/);
@@ -1283,11 +1296,34 @@ test("扫码识读以原卷为准，发布原子更新错题、复习卡和卷�
     child,
     paperCode,
     version: 1,
-    rows: [{ ...row, answer: "99", status: "accept" }],
+    rows: [
+      { ...row, answer: "99", status: "accept" },
+      page.rows[1],
+      page.rows[2],
+    ],
     publish: true,
   };
   assert.equal((await req("archive", archive)).status, 200);
   assert.equal((await req("archive", archive)).status, 200);
+  assert.equal(
+    db.prepare("SELECT status FROM generated_papers").get()?.status,
+    "partial",
+  );
+  assert.equal(
+    db.prepare("SELECT reps FROM fsrs_cards WHERE mistake_id='old'").get()
+      ?.reps,
+    1,
+  );
+  const rest = {
+    ...archive,
+    version: 2,
+    rows: [
+      row,
+      { ...page.rows[1], status: "ignore" },
+      { ...page.rows[2], status: "ignore" },
+    ],
+  };
+  assert.ok((await req("archive", rest)).ok);
   assert.equal(
     db.prepare("SELECT status FROM generated_papers").get()?.status,
     "graded",
@@ -1353,3 +1389,110 @@ test("白话周报解析代码块，过滤越册建议并统计重复错因", as
   assert.equal(report.draft.length, 1);
   assert.equal(report.draft[0].unit, "cnm_p039");
 });
+
+test("两次视觉读数归一化到原题序，整页没有匹配时拒绝", () => {
+  const items = ["1", "2", "3"].map((number) => ({
+    number,
+    id: number,
+    mistakeId: null,
+    stem: "1+1",
+    answer: "2",
+    unit: "cnm_p039",
+  }));
+  const paper = {
+    id: "test",
+    paperCode: "ZY-ABC234",
+    status: "printed",
+    title: "测试",
+    items,
+  };
+  const read = (number: string) => ({
+    number,
+    stem: "",
+    answer: "",
+    value: "2",
+    clear: true,
+  });
+  const rows = reconcile(
+    [read("3、"), read("第　１ 题.")],
+    [read("1）"), read("3)")],
+    paper,
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.number, r.status]),
+    [
+      ["1", "accept"],
+      ["2", "pending"],
+      ["3", "accept"],
+    ],
+  );
+  assert.throws(
+    () => reconcile([read("第11题")], [], paper),
+    /没有识读到对应的原卷题号/,
+  );
+});
+test("有前置关系的偶发错误只有存在同孩薄弱证据时才计入方法问题", async (t) => {
+  const { req, db, child } = setup(t);
+  const at = Date.parse("2026-06-02");
+  const record = (unit: string) =>
+    db
+      .prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)")
+      .run(
+        randomUUID(),
+        child,
+        "2026-06-02",
+        "sync",
+        "练习",
+        JSON.stringify([{ unit, stem: "2×3", answer: "6" }]),
+        JSON.stringify([{ correct: false, at }]),
+        at,
+      );
+  record("cnm_p039");
+  async function check(careless: number, method: number) {
+    const result = await (
+      await req("children/" + child + "/weekly-summary", {
+        start: "2026-06-01",
+        end: "2026-06-07",
+      })
+    ).json();
+    assert.equal(result.stats.careless, careless);
+    assert.equal(result.stats.method, method);
+  }
+  await check(1, 0);
+  const other = randomUUID();
+  db.prepare(
+    "INSERT INTO children(id,name,grade,term,minutes,interests) VALUES(?,'另一位',2,'上',15,'')",
+  ).run(other);
+  const add = db.prepare(
+    "INSERT INTO mistakes(id,child_id,subject,item_kind,node_id,stem_text,correct_answer) VALUES(?,?,'数学','question','cnm_p038','2+2','4')",
+  );
+  add.run("other", other);
+  await check(1, 0);
+  add.run("mine", child);
+  await check(0, 1);
+  db.exec("UPDATE mistakes SET lifecycle_state='green_leaf' WHERE id='mine'");
+  await check(1, 0);
+  record("cnm_p038");
+  await check(1, 1);
+});
+for (const reply of ["本周很好", "前缀 {坏数据} 后缀"]) {
+  test("周报非法响应标记遥测并返回本地草案：" + reply, async (t) => {
+    const { req, db, child } = setup(t, await mock(t, [], [], [], reply));
+    const result = await (
+      await req("children/" + child + "/weekly-summary", {
+        start: "2026-06-01",
+        end: "2026-06-07",
+      })
+    ).json();
+    assert.equal(result.via, "local");
+    assert.ok(result.draft.length);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT block_reason FROM ai_telemetry_logs WHERE task_key='profile_reflect'",
+        )
+        .get()?.block_reason,
+      "invalid_weekly",
+    );
+  });
+}

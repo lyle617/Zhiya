@@ -280,13 +280,23 @@ export function Paper({
       wait(false);
     }
   }
+  const present = new Set(rows.map((row) => row.number));
+  let nextNumber = 1;
+  while (present.has(String(nextNumber))) nextNumber++;
+  const full = !!paperCode && (!link.data || nextNumber > link.data.count);
+  const finishIgnored =
+    !!paperCode &&
+    full &&
+    rows.some((r) => r.status === "ignore") &&
+    rows.every((r) => r.archived || r.status === "ignore");
   function add() {
+    if (full) return;
     setFilter("全部");
     select(rows.length);
     setRows([
       ...rows,
       {
-        number: String(rows.length + 1),
+        number: String(nextNumber),
         stem: "",
         value: "",
         answer: "",
@@ -578,7 +588,7 @@ export function Paper({
             )}
             <button
               className="soft"
-              disabled={!!job || busy || rows.length >= 80}
+              disabled={!!job || busy || full || rows.length >= 80}
               onClick={add}
             >
               <Plus />
@@ -605,7 +615,9 @@ export function Paper({
             </button>
             <button
               className="primary"
-              disabled={busy || unverified || !accepted.length}
+              disabled={
+                busy || unverified || (!accepted.length && !finishIgnored)
+              }
               onClick={() => save(true)}
             >
               <Archive />

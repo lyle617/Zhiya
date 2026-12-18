@@ -40,7 +40,7 @@ test("语音 WAV 使用单声道 16kHz PCM16 小端序，限制采样峰值", ()
 });
 
 test("卷号 SVG 栅格化后扫码，忽略非知芽二维码", () => {
-  function scan(text) {
+  function scan(text, hit = 1) {
     const svg = renderQrSvg(text);
     const scale = 6;
     const width = Number(svg.match(/viewBox="0 0 (\d+)/)[1]) * scale;
@@ -53,13 +53,35 @@ test("卷号 SVG 栅格化后扫码，忽略非知芽二维码", () => {
           data.fill(0, offset, offset + 3);
         }
     }
-    return decodeQrFromCanvas({
-      width,
-      height: width,
-      getContext: () => ({ getImageData: () => ({ data }) }),
+    const calls = [];
+    const result = decodeQrFromCanvas({
+      width: width * 2,
+      height: width * 3,
+      getContext: () => ({
+        getImageData(x, y, w, h) {
+          calls.push([x, y, w, h]);
+          const pixels = new Uint8ClampedArray(w * h * 4).fill(255);
+          if (calls.length === hit) {
+            for (let i = 0; i < width; i++)
+              pixels.set(
+                data.subarray(i * width * 4, (i + 1) * width * 4),
+                i * w * 4,
+              );
+          }
+          return { data: pixels };
+        },
+      }),
     });
+    const areas = [
+      [0, 0, width * 2, width * 3],
+      [width, 0, width, Math.ceil(width * 3 * 0.4)],
+      [0, 0, width * 2, Math.ceil(width * 3 * 0.38)],
+    ];
+    assert.deepEqual(calls, areas.slice(0, result ? hit : 3));
+    return result;
   }
-  assert.equal(scan("ZHIYA:ZY-23ABCD"), "ZY-23ABCD");
+  for (const hit of [1, 2, 3])
+    assert.equal(scan("ZHIYA:ZY-23ABCD", hit), "ZY-23ABCD");
   assert.equal(scan("ZY-23ABCD"), null);
   assert.equal(scan("ZHIYA:ZY-OOABCD"), null);
 });

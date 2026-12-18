@@ -2,7 +2,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "10以内分与合",
+    "query": "两只手分七颗豆，怎样不重不漏？",
     "expectedIds": [
       "play:math-1"
     ]
@@ -10,7 +10,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "10以内加法",
+    "query": "把两盘积木合起来求总数该怎么算",
     "expectedIds": [
       "play:math-2"
     ]
@@ -18,7 +18,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "10以内减法",
+    "query": "拿走几支笔以后怎么求还剩的部分",
     "expectedIds": [
       "play:math-3"
     ]
@@ -26,7 +26,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "连加连减",
+    "query": "又上车又下车，算式从哪边开始算",
     "expectedIds": [
       "play:math-4"
     ]
@@ -34,7 +34,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "凑十法",
+    "query": "九加几怎样拆小数凑成十",
     "expectedIds": [
       "play:math-5"
     ]
@@ -42,7 +42,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "破十法",
+    "query": "十几减九不够减怎么拆十",
     "expectedIds": [
       "play:math-6"
     ]
@@ -50,7 +50,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "平十法",
+    "query": "十三减八能先减到十再减吗",
     "expectedIds": [
       "play:math-7"
     ]
@@ -58,7 +58,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "想加算减",
+    "query": "做减法能不能倒过来想加几",
     "expectedIds": [
       "play:math-8"
     ]
@@ -66,7 +66,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "数的组成与数位",
+    "query": "整捆铅笔和单支分别放十位还是个位",
     "expectedIds": [
       "play:math-9"
     ]
@@ -82,7 +82,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "笔算进位加法",
+    "query": "竖式里个位加满十进一写在哪儿",
     "expectedIds": [
       "play:math-11"
     ]
@@ -90,7 +90,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "笔算退位减法",
+    "query": "个位不够减，十位借一怎么用",
     "expectedIds": [
       "play:math-12"
     ]
@@ -98,7 +98,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "人民币换算",
+    "query": "一元能换几张一角的钱",
     "expectedIds": [
       "play:math-13"
     ]
@@ -106,7 +106,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "认识钟表",
+    "query": "钟面上短针和长针分别怎么看",
     "expectedIds": [
       "play:math-14"
     ]
@@ -114,7 +114,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "厘米与米",
+    "query": "用直尺量长度没从零开始怎么办",
     "expectedIds": [
       "play:math-15"
     ]
@@ -122,7 +122,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "相同加数连加",
+    "query": "几个相同的数连加怎么改写成乘法",
     "expectedIds": [
       "play:math-16"
     ]
@@ -130,7 +130,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "2–6乘法口诀",
+    "query": "五六三十记不住能用轮子摆一摆吗",
     "expectedIds": [
       "play:math-17"
     ]
@@ -138,7 +138,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "7–9乘法口诀",
+    "query": "七八五十六和八九七十二总是背混",
     "expectedIds": [
       "play:math-18"
     ]
@@ -146,7 +146,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "平均分",
+    "query": "给小朋友分糖，怎样才算每份同样多",
     "expectedIds": [
       "play:math-19"
     ]
@@ -154,7 +154,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "表内除法",
+    "query": "算除法怎么用乘法口诀反过来检查",
     "expectedIds": [
       "play:math-20"
     ]
@@ -162,7 +162,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "有余数的除法",
+    "query": "剩下的比每人一份还多",
     "expectedIds": [
       "play:math-21"
     ]
@@ -178,7 +178,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "单韵母",
+    "query": "读 a o e 时嘴巴怎么摆",
     "expectedIds": [
       "play:cn-1"
     ]
@@ -186,7 +186,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "复韵母",
+    "query": "ai 和 ei 怎么滑过去一口读出来",
     "expectedIds": [
       "play:cn-2"
     ]
@@ -194,7 +194,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "平翘舌",
+    "query": "平舌翘舌分不清",
     "expectedIds": [
       "play:cn-3"
     ]
@@ -202,7 +202,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "前后鼻音",
+    "query": "孩子读 an 和 ang 舌头应该放哪儿",
     "expectedIds": [
       "play:cn-4"
     ]
@@ -210,7 +210,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "鼻边音",
+    "query": "奶和来老读混，鼻子要怎么出气",
     "expectedIds": [
       "play:cn-5"
     ]
@@ -226,7 +226,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "标调口诀",
+    "query": "拼音里 i 和 u 在一起声调标给谁",
     "expectedIds": [
       "play:cn-7"
     ]
@@ -234,7 +234,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "晴睛清情请",
+    "query": "天晴和眼睛的青字旁怎么选",
     "expectedIds": [
       "play:cn-8"
     ]
@@ -242,7 +242,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "形近字笔画",
+    "query": "土和士到底哪一横长",
     "expectedIds": [
       "play:cn-9"
     ]
@@ -250,7 +250,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "同音字",
+    "query": "在和再读音一样，什么时候表示重复",
     "expectedIds": [
       "play:cn-10"
     ]
@@ -266,7 +266,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "笔顺基础",
+    "query": "写国字是先外后内再封口吗",
     "expectedIds": [
       "play:cn-12"
     ]
@@ -274,7 +274,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "咏鹅",
+    "query": "背鹅那首诗怎么用浮水拨水动作记",
     "expectedIds": [
       "play:cn-13"
     ]
@@ -282,7 +282,7 @@
   {
     "track": "A",
     "grade": 1,
-    "query": "静夜思",
+    "query": "春晓能用鸟鸣风雨声记住下一句吗",
     "expectedIds": [
       "play:cn-14"
     ]
@@ -290,7 +290,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "登鹳雀楼",
+    "query": "背飞流直下的时候能用什么演示瀑布",
     "expectedIds": [
       "play:cn-15"
     ]
@@ -298,7 +298,7 @@
   {
     "track": "A",
     "grade": 2,
-    "query": "看图写话",
+    "query": "看图写话写哪四个方面",
     "expectedIds": [
       "play:cn-18"
     ]

@@ -25,8 +25,15 @@ export function decodeQrFromCanvas(canvas: HTMLCanvasElement): string | null {
   const { width, height } = canvas;
   const ctx = canvas.getContext("2d");
   if (!width || !height || !ctx) return null;
-  const qr = jsQR(ctx.getImageData(0, 0, width, height).data, width, height, {
-    inversionAttempts: "dontInvert",
-  });
-  return qr?.data.match(/^ZHIYA:(ZY-[2-9A-HJ-NP-Z]{6})$/)?.[1] ?? null;
+  function scan(x: number, w: number, h: number) {
+    const pixels = ctx!.getImageData(x, 0, w, h);
+    const qr = jsQR(pixels.data, w, h, { inversionAttempts: "dontInvert" });
+    return qr?.data.match(/^ZHIYA:(ZY-[2-9A-HJ-NP-Z]{6})$/)?.[1] ?? null;
+  }
+  const right = Math.floor(width / 2);
+  return (
+    scan(0, width, height) ??
+    scan(right, width - right, Math.ceil(height * 0.4)) ??
+    scan(0, width, Math.ceil(height * 0.38))
+  );
 }

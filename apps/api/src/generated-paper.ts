@@ -128,10 +128,11 @@ export function gradePaper(
   paper: ExpectedPaper,
   correct: Set<string>,
   now: number,
+  allResolved: boolean,
 ) {
   db.prepare(
-    "UPDATE generated_papers SET status='graded' WHERE id=? AND child_id=?",
-  ).run(paper.id, child);
+    "UPDATE generated_papers SET status=? WHERE id=? AND child_id=?",
+  ).run(allResolved ? "graded" : "partial", paper.id, child);
   const claim = db.prepare(
     "UPDATE paper_items SET quality_gate_json=json_set(coalesce(quality_gate_json,'{}'),'$.reviewedAt',?) WHERE id=? AND paper_id=? AND json_extract(quality_gate_json,'$.reviewedAt') IS NULL",
   );
