@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { sampleBank } from "../../../practice/sample.mjs";
@@ -48,6 +49,7 @@ test("单字符串请求、400 兼容、429/503 退避、缓存复用与离线�
   const source = join(dir, "sample.json"),
     target = join(dir, "seed.db");
   writeFileSync(source, encodePack("sample", sampleBank()));
+  const texts = new Set<string>();
   let calls = 0;
   const server = createServer(async (req, res) => {
     let body = "";
@@ -56,6 +58,7 @@ test("单字符串请求、400 兼容、429/503 退避、缓存复用与离线�
     assert.equal(req.url, "/embeddings");
     assert.equal(typeof item.input, "string");
     assert.equal(item.model, GOOGLE_MODEL);
+    texts.add(item.input);
     calls++;
     if (calls === 1) {
       assert.equal(item.dimensions, 768);
@@ -104,6 +107,15 @@ test("单字符串请求、400 兼容、429/503 退避、缓存复用与离线�
   const second = await buildSeed(target, { source, config });
   assert.equal(second.computed, 0);
   assert.equal(second.hits, first.total);
+  const cache = JSON.parse(
+    readFileSync(join(dir, ".embedding-cache.json"), "utf8"),
+  );
+  for (const text of texts)
+    assert.ok(
+      cache[
+        GOOGLE_MODEL + ":768:" + createHash("sha256").update(text).digest("hex")
+      ],
+    );
   const cloud = seedAt(target);
   assert.equal(readMeta(cloud.db).embedding_model, GOOGLE_MODEL);
   assert.equal(
@@ -255,4 +267,17 @@ test("日配额自动跳过，重复密钥去重，分钟限额保持当前密�
     "Bearer spare",
     "Bearer spare",
   ]);
+});
+
+test("Gemini 反代地址与通用向量路由独立解析", () => {
+  const env = {
+    GEMINI_API_KEY: "test",
+    GEMINI_BASE_URL: "https://gemini.invalid",
+    EMBEDDING_BASE_URL: "https://other.invalid",
+  };
+  assert.equal(embeddingConfig(env)?.baseUrl, env.GEMINI_BASE_URL);
+  assert.equal(
+    embeddingConfig({ ...env, EMBEDDING_API_KEY: "other" })?.baseUrl,
+    env.EMBEDDING_BASE_URL,
+  );
 });

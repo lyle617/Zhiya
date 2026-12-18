@@ -284,14 +284,20 @@ export function Ops() {
                 <WandSparkles />
                 填入 Google 默认配置
               </button>
-              <span>
-                轨道 B · {today?.index.embedding_model} ·{" "}
-                {today?.index.embedding_dims} 维
-                {today &&
-                  (today.index.embedding_dims !== 768 ||
-                    today.index.embedding_model !== today.index.expected) &&
-                  " · 需要重建"}
-              </span>
+              <div className="stack min-w-0 break-all">
+                <span>
+                  轨道 A · 种子库 · {today?.seedIndex.embedding_model} ·{" "}
+                  {today?.seedIndex.embedding_dims} 维
+                </span>
+                <span>
+                  轨道 B · 家庭库 · {today?.index.embedding_model} ·{" "}
+                  {today?.index.embedding_dims} 维
+                  {today &&
+                    (today.index.embedding_dims !== 768 ||
+                      today.index.embedding_model !== today.index.expected) &&
+                    " · 需要重建"}
+                </span>
+              </div>
             </div>
           )}
           <div className="ops-grid">

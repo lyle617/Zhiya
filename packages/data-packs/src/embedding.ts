@@ -19,10 +19,10 @@ export function embeddingConfig(
   const custom = env.EMBEDDING_API_KEYS || env.EMBEDDING_API_KEY;
   const apiKey = custom || env.GEMINI_API_KEYS || env.GEMINI_API_KEY;
   if (!apiKey) return;
-  // Google 专用密钥只发送到官方端点。
   return {
     apiKey,
-    baseUrl: (custom && env.EMBEDDING_BASE_URL) || GOOGLE_URL,
+    baseUrl:
+      (custom ? env.EMBEDDING_BASE_URL : env.GEMINI_BASE_URL) || GOOGLE_URL,
     model: env.EMBEDDING_MODEL || GOOGLE_MODEL,
   };
 }

@@ -59,23 +59,45 @@ export function guard(
   ].find((s) => !s.includes(expected));
   return { text: example || "先读题，想想第一步。", blocked: true };
 }
+function hasPlaybooks(db: Services["db"]) {
+  return !!db
+    .prepare("SELECT 1 FROM sqlite_master WHERE name='playbook_nodes'")
+    .get();
+}
+
+function teachingMethod(db: Services["db"], node: string, grade: number) {
+  if (hasPlaybooks(db)) {
+    const rows = db
+      .prepare(
+        `SELECT b.content
+    FROM playbook_nodes m JOIN kb_chunks b ON b.id=m.playbook_id
+    WHERE m.node_id=? AND b.grade_min<=? AND b.grade_max>=?
+    ORDER BY b.id LIMIT 2`,
+      )
+      .all(node, grade, grade);
+    if (rows.length) return rows.map((r) => r.content).join("\n");
+  }
+  return db
+    .prepare(
+      "SELECT content FROM kb_chunks WHERE node_id=? AND kb_track='pedagogy_playbook' AND grade_min<=? AND grade_max>=?",
+    )
+    .get(node, grade, grade)?.content;
+}
+
 export function tracePrerequisiteGap(
   db: Services["db"],
   node: string,
   grade: number,
 ) {
-  if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE name='playbook_nodes'").get()
-  )
-    return [];
+  if (!hasPlaybooks(db)) return [];
   return db
     .prepare(
       `WITH RECURSIVE prior(id,depth) AS (
  SELECT from_node_id,1 FROM knowledge_edges WHERE to_node_id=?
  UNION SELECT e.from_node_id,p.depth+1 FROM knowledge_edges e JOIN prior p ON e.to_node_id=p.id WHERE depth<3
- ) SELECT n.id,n.title,b.content,MIN(p.depth) AS depth FROM prior p JOIN knowledge_nodes n ON p.id=n.id
- JOIN playbook_nodes m ON m.node_id=n.id JOIN kb_chunks b ON b.id=m.playbook_id
- WHERE n.grade<=? AND b.grade_min<=? GROUP BY n.id,b.id ORDER BY depth,n.id LIMIT 5`,
+ ) SELECT p.id,COALESCE(n.title,b.title) AS title,b.content,MIN(p.depth) AS depth FROM prior p LEFT JOIN knowledge_nodes n ON p.id=n.id
+ JOIN playbook_nodes m ON m.node_id=p.id JOIN kb_chunks b ON b.id=m.playbook_id
+ WHERE COALESCE(n.grade,b.grade_min)<=? AND b.grade_min<=? GROUP BY p.id,b.id ORDER BY depth,p.id,b.id LIMIT 5`,
     )
     .all(node, grade, grade);
 }
@@ -191,15 +213,11 @@ export async function tutorTurn(ctx: Services, t: Turn) {
     return;
   }
   const profile = compile(ctx.db, t.child, t.lesson.subject);
-  const method = seed.db
-    .prepare(
-      "SELECT content FROM kb_chunks WHERE node_id=? AND kb_track='pedagogy_playbook' AND grade_min<=? AND grade_max>=?",
-    )
-    .get(t.item.unit, t.lesson.grade, t.lesson.grade);
+  const method = teachingMethod(seed.db, t.item.unit, t.lesson.grade);
   const card = JSON.stringify(
     {
       profile: profile.compact_summary_md,
-      method: method?.content || t.lesson.method,
+      method: method || t.lesson.method,
       stage: t.stage,
       stem: t.item.stem,
       history: t.history,

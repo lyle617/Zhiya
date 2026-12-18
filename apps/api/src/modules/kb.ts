@@ -240,9 +240,11 @@ export async function search(
   const find = db.prepare(
     "SELECT * FROM kb_chunks c WHERE " + where + " AND rowid=?",
   );
-  return rrf([ids, ranked.filter((r) => r.score > 0.1).map((r) => r.id)])
+  const threshold = readMeta(db).embedding_model === LOCAL_MODEL ? 0.1 : 0.38;
+  return rrf([ids, ranked.filter((r) => r.score > threshold).map((r) => r.id)])
     .map(([id, score]) => {
-      const r = find.get(...params, id)!;
+      const r = find.get(...params, id);
+      if (!r) return undefined;
       return {
         id: String(r.id),
         node: String(r.node_id || ""),
@@ -252,6 +254,7 @@ export async function search(
         score: score * (r.kb_track === "pedagogy_playbook" ? 1.2 : 1),
       };
     })
+    .filter((r) => r !== undefined)
     .sort((a, b) => b.score - a.score)
     .slice(0, take);
 }
@@ -286,6 +289,36 @@ export function kb({ db, native, provider, authorize, transaction }: Services) {
         );
         authorize(c.get("token"), null);
         return c.json({ items });
+      },
+    )
+    .delete(
+      "/api/children/:cid/kb/notes/:id",
+      zValidator("param", child.extend({ id: z.string().uuid() })),
+      (c) => {
+        const { cid, id } = c.req.valid("param");
+        const deleted = transaction(() => {
+          const row = db
+            .prepare(
+              `DELETE FROM kb_chunks WHERE family_id='local' AND child_id=? AND id=? AND kb_track='school_private'
+          RETURNING rowid AS idx,title,content`,
+            )
+            .get(cid, id);
+          if (!row) return false;
+          db.prepare(
+            "INSERT INTO kb_fts(kb_fts,rowid,title,content) VALUES('delete',?,?,?)",
+          ).run(row.idx, row.title, row.content);
+          db.prepare("DELETE FROM kb_embeddings WHERE id=?").run(row.idx);
+          if (native)
+            db.prepare("DELETE FROM kb_vec WHERE rowid=?").run(
+              BigInt(Number(row.idx)),
+            );
+          else
+            db.exec("INSERT OR REPLACE INTO kb_meta VALUES('vec_dirty','1')");
+          return true;
+        });
+        return deleted
+          ? c.json({ ok: true })
+          : c.json({ error: "未找到此校本重点。" }, 404);
       },
     )
     .post(

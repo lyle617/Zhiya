@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
-import type { Services } from "../context.ts";
+import { seed, type Services } from "../context.ts";
 import { seal, routeSchema, taskKeys } from "../ai/router.ts";
 import { InputError } from "@zhiya/shared";
 
@@ -58,6 +58,14 @@ export function snapshot({ db, uploads }: Pick<Services, "db" | "uploads">) {
 }
 export function ops(ctx: Services) {
   const { provider, db } = ctx;
+  const telemetry = () => ({
+    ...provider.telemetry(),
+    seedIndex: readMeta(seed.db),
+    index: {
+      ...readMeta(db),
+      expected: provider.settings("embedding").model_id || LOCAL_MODEL,
+    },
+  });
   return new Hono<Env>()
     .get("/api/admin/ai-routes/:taskKey", zValidator("param", task), (c) =>
       c.json(provider.settings(c.req.valid("param").taskKey)),
@@ -111,15 +119,7 @@ export function ops(ctx: Services) {
         );
       }
     })
-    .get("/api/admin/telemetry", (c) =>
-      c.json({
-        ...provider.telemetry(),
-        index: {
-          ...readMeta(db),
-          expected: provider.settings("embedding").model_id || LOCAL_MODEL,
-        },
-      }),
-    )
+    .get("/api/admin/telemetry", (c) => c.json(telemetry()))
     .put(
       "/api/admin/telemetry",
       zValidator(
@@ -133,7 +133,7 @@ export function ops(ctx: Services) {
         db.prepare("INSERT OR REPLACE INTO setting VALUES('ai_limits',?)").run(
           JSON.stringify(c.req.valid("json")),
         );
-        return c.json(provider.telemetry());
+        return c.json(telemetry());
       },
     )
     .post("/api/admin/backup/snapshot", (c) => {

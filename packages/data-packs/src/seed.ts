@@ -226,12 +226,11 @@ export async function buildSeed(
     while (!failed && cursor < total) {
       const i = cursor++;
       const { title, content } = data.chunks[i];
+      const text = title + " " + content;
       const key = [
         model,
         EMBEDDING_DIMS,
-        createHash("sha256")
-          .update(title + content)
-          .digest("hex"),
+        createHash("sha256").update(text).digest("hex"),
       ].join(":");
       const bytes = cache[key] && Buffer.from(cache[key], "base64");
       if (bytes && bytes.length === EMBEDDING_DIMS) {
@@ -241,7 +240,7 @@ export async function buildSeed(
       }
       let job = jobs.get(key);
       if (!job) {
-        job = request(title + " " + content).then((vector) => {
+        job = request(text).then((vector) => {
           cache[key] = Buffer.from(vector).toString("base64");
           computed++;
           if (computed % 50 === 0) {

@@ -13,6 +13,9 @@ import { guard, tracePrerequisiteGap } from "./ai/tutor-agent.ts";
 import { createRouter, routeSchema, unseal } from "./ai/router.ts";
 import { addChunk, search, rrf } from "./modules/kb.ts";
 import { seed } from "./context.ts";
+import { sampleBank } from "../../../practice/sample.mjs";
+import { encodePack } from "../../../practice/resources.mjs";
+import { readMeta } from "@zhiya/data-packs";
 import { compile, enqueueReflection } from "./modules/profiles.ts";
 
 async function mock(
@@ -20,6 +23,7 @@ async function mock(
   requests: string[] = [],
   messages: string[] = [],
   tools: string[] = [],
+  reflection?: string,
 ) {
   const server = createServer(async (req, res) => {
     let body = "";
@@ -76,7 +80,8 @@ async function mock(
           : content.includes("box")
             ? '[{"number":"1","stem":"3×4＝□","value":"11","answer":"12","clear":true,"box":[10,20,60,20]}]'
             : content.includes("confidence")
-              ? '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}'
+              ? (reflection ??
+                '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}')
               : content.includes("追问测试")
                 ? "从右往左看看。"
                 : content.includes("辅导") || content.includes("伴学老师")
@@ -213,7 +218,8 @@ test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", a
   assert.match(card.profile, /喜欢画图/);
   assert.equal(card.stem, item.stem);
   assert.equal(card.stage, 1);
-  assert.ok(card.method);
+  assert.match(card.method, /校内口诀：二三得六/);
+  assert.match(card.method, /实物类比：给每辆小车/);
   assert.ok(toolNames.includes("trace_prerequisite_gap"));
   await req(path + "interrupt", { runId, rendered: "先找出" });
   assert.equal(
@@ -687,13 +693,31 @@ test("从乘法口诀回溯相同加数连加的教研讲法", async (t) => {
   const { root } = setup(t);
   const { buildSeed, seedAt } = await import("@zhiya/data-packs");
   const file = join(root, "mini.db");
-  await buildSeed(file, { config: null });
+  const source = join(root, "sample.json");
+  writeFileSync(source, encodePack("sample", sampleBank()));
+  await buildSeed(file, { source, config: null });
   const library = seedAt(file);
   try {
+    assert.equal(
+      library.db
+        .prepare("SELECT 1 FROM knowledge_nodes WHERE id='cnm_p038'")
+        .get(),
+      undefined,
+    );
+    assert.ok(
+      library.db
+        .prepare(
+          "SELECT 1 FROM playbook_nodes WHERE node_id='cnm_p017' AND playbook_id='play:math-9'",
+        )
+        .get(),
+    );
     const steps = tracePrerequisiteGap(library.db, "cnm_p039", 2);
     assert.ok(
       steps.some(
-        (r) => r.id === "cnm_p038" && String(r.content).includes("相同"),
+        (r) =>
+          r.id === "cnm_p038" &&
+          !!r.title &&
+          String(r.content).includes("相同"),
       ),
     );
   } finally {
@@ -727,4 +751,205 @@ test("多密钥路由去重加密、留空保留与重启解密", async (t) => {
     embeddingKeys(savedEmbedding(join(root, "family.db"))!.apiKey),
     ["abc_test1", "abc_test2"],
   );
+});
+
+test("一年级课次 cnm_p010 通过剧本第二个映射注入真实提示词", async (t) => {
+  const requests: string[] = [];
+  const { req, db, child } = setup(t, await mock(t, requests));
+  db.prepare("UPDATE children SET grade=1,term='上' WHERE id=?").run(child);
+  const plan = await req("plan", {
+    child,
+    key: randomUUID(),
+    items: [{ unit: "cnm_p010", kind: "sync", count: 3, mode: "bank" }],
+  });
+  assert.equal(plan.status, 200);
+  const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
+  await req("switch", { child, pin: "123456" });
+  const { sid } = await (
+    await req("tutor/sessions", { task, index: 0 })
+  ).json();
+  const stream = await req("tutor/sessions/" + sid + "/stream", {
+    runId: randomUUID(),
+    prompt: "追问测试",
+  });
+  assert.match(await stream.text(), /event: done/);
+  assert.match(requests[0], /校内口诀：两部分合起来求总数/);
+  assert.match(requests[0], /实物类比：把红蓝两盘积木/);
+});
+test("代码块画像提炼有效讲法，异常 JSON 标记并回退", async (t) => {
+  for (const valid of [true, false]) {
+    const text = valid
+      ? '说明\n```json\n{"insight":"用小棒补十","label":"主动拆数","confidence":0.9,"dimension":"milestone"}\n```'
+      : "```json\n{bad}\n```";
+    const { req, db, child, tick } = setup(t, await mock(t, [], [], [], text));
+    enqueueReflection(db, child, {
+      topic: "cnm_unknown",
+      correct: true,
+      label: "订正完成",
+      ref: randomUUID(),
+      coaching: "摆好小棒",
+    });
+    await tick();
+    const info = await (await req("children/" + child + "/profile")).json();
+    assert.equal(info.evidences[0].label, valid ? "主动拆数" : "订正完成");
+    const memory = db
+      .prepare("SELECT content,subject FROM kb_chunks WHERE child_id=?")
+      .get(child);
+    assert.equal(memory?.content, valid ? "用小棒补十" : "摆好小棒");
+    assert.equal(memory?.subject, "数学");
+    assert.equal(
+      db
+        .prepare(
+          "SELECT block_reason FROM ai_telemetry_logs WHERE task_key='profile_reflect'",
+        )
+        .get()?.block_reason,
+      valid ? null : "invalid_evidence",
+    );
+  }
+});
+test("题包之外的主题按学科过滤", async (t) => {
+  const { child, db, tick } = setup(t);
+  for (const topic of [
+    "zh9x",
+    "chinese.test",
+    "sample.zh.test",
+    "cnm_unknown",
+  ]) {
+    enqueueReflection(db, child, {
+      topic,
+      ref: randomUUID(),
+      correct: false,
+      label: topic,
+    });
+    await tick();
+  }
+  assert.deepEqual(compile(db, child, "数学").errors, ["cnm_unknown"]);
+  assert.equal(compile(db, child, "语文").errors.length, 3);
+});
+test("读取与保存额度都返回种子库和家庭库索引", async (t) => {
+  const { req, db } = setup(t);
+  for (const r of [
+    await req("admin/telemetry"),
+    await req("admin/telemetry", { calls: 10, tokens: 0 }, "PUT"),
+  ]) {
+    const data = await r.json();
+    assert.deepEqual(data.seedIndex, readMeta(seed.db));
+    assert.equal(data.index.embedding_model, readMeta(db).embedding_model);
+  }
+});
+
+test("家长仅能删除当前孩子的校本段落，清理正文、全文和向量索引", async (t) => {
+  const { req, child, db, root } = setup(t);
+  const path = "children/" + child + "/kb/notes";
+  const result = await (
+    await req(path, {
+      title: "数学课",
+      subject: "数学",
+      content: "进位练习本\n课后观察",
+    })
+  ).json();
+  assert.equal(result.count, 2);
+  const { items } = await (
+    await req("children/" + child + "/kb/search", { track: "B", query: "" })
+  ).json();
+  const id = items.find(
+    (r: { content: string }) => r.content === "进位练习本",
+  ).id;
+  const remainingId = items.find(
+    (r: { content: string }) => r.content === "课后观察",
+  ).id;
+  const lookup = () =>
+    db.prepare("SELECT rowid AS idx FROM kb_chunks WHERE id=?").get(id);
+  const idx = lookup()!.idx;
+  const remove = () => req(path + "/" + id, undefined, "DELETE");
+  const other = randomUUID();
+  db.prepare("INSERT INTO children(id,grade) VALUES(?,?)").run(other, 2);
+  assert.equal(
+    (await req("children/" + other + "/kb/notes/" + id, undefined, "DELETE"))
+      .status,
+    404,
+  );
+  const personal = await addChunk(
+    db,
+    false,
+    child,
+    "personal_memory",
+    "顿悟",
+    "数位对齐",
+  );
+  assert.equal(
+    (await req(path + "/" + personal, undefined, "DELETE")).status,
+    404,
+  );
+  db.exec(
+    "CREATE TRIGGER fail_delete BEFORE DELETE ON kb_embeddings BEGIN SELECT RAISE(ABORT,'rollback'); END",
+  );
+  assert.equal((await remove()).status, 422);
+  db.exec("DROP TRIGGER fail_delete");
+  const match = () =>
+    db
+      .prepare("SELECT rowid FROM kb_fts WHERE kb_fts MATCH '进位练习本'")
+      .get();
+  assert.ok(lookup());
+  assert.ok(match());
+  assert.equal((await remove()).status, 200);
+  assert.equal(lookup(), undefined);
+  assert.equal(match(), undefined);
+  assert.equal(
+    db.prepare("SELECT 1 FROM kb_embeddings WHERE id=?").get(idx),
+    undefined,
+  );
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='kb_vec'").get()) {
+    const { initIndex } = await import("@zhiya/data-packs");
+    const reader = new DatabaseSync(join(root, "family.db"), {
+      allowExtension: true,
+    });
+    try {
+      assert.ok(initIndex(reader, true).native);
+      assert.equal(
+        reader.prepare("SELECT 1 FROM kb_vec WHERE rowid=?").get(idx),
+        undefined,
+      );
+    } finally {
+      reader.close();
+    }
+  }
+  assert.equal((await remove()).status, 404);
+  await req("switch", { child, pin: "123456" });
+  assert.equal(
+    (await req(path + "/" + remainingId, undefined, "DELETE")).status,
+    403,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM kb_chunks").get()?.n, 2);
+});
+test("云端过滤弱向量匹配且保留全文命中", async (t) => {
+  const { db, child } = setup(t);
+  const id = await addChunk(
+    db,
+    false,
+    child,
+    "school_private",
+    "校本",
+    "课堂笔记",
+  );
+  const vector = new Int8Array(768);
+  vector[0] = 1;
+  const stored = new Int8Array(768);
+  stored[0] = 1;
+  stored[1] = 4;
+  db.prepare("UPDATE kb_embeddings SET embedding=?").run(Buffer.from(stored));
+  const model = "gemini-embedding-2";
+  db.prepare("UPDATE kb_meta SET value=? WHERE key='embedding_model'").run(
+    model,
+  );
+  const ctx = {
+    db,
+    native: false,
+    provider: { embedText: async () => ({ model, vector }) },
+  };
+  assert.equal((await search(ctx, 2, "无关内容", child)).length, 0);
+  assert.equal((await search(ctx, 2, "课堂笔记", child))[0].id, id);
+  stored[1] = 2;
+  db.prepare("UPDATE kb_embeddings SET embedding=?").run(Buffer.from(stored));
+  assert.equal((await search(ctx, 2, "语义相关", child))[0].id, id);
 });

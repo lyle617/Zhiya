@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Camera,
   Check,
@@ -8,6 +8,7 @@ import {
   X,
   FileCheck,
   NotebookPen,
+  Trash2,
 } from "lucide-react";
 import { cache, client, type Course } from "./api";
 import { openImage } from "./paper";
@@ -147,6 +148,19 @@ export function Knowledge({
   const [writing, write] = useState(false);
   const [drawer, show] = useState(false);
   const [note, say] = useState("");
+  const deletion = useMutation({
+    mutationFn: async ({ cid, id }: { cid: string; id: string }) => {
+      const response = await children.kb.notes[":id"].$delete({
+        param: { cid, id },
+      });
+      if (!response.ok && response.status !== 404)
+        throw Error("删除失败，请刷新后重试。");
+    },
+    onSuccess: async (_result, { cid }) => {
+      await cache.invalidateQueries({ queryKey: ["kb", cid, "B"] });
+      say("校本重点已删除");
+    },
+  });
   const query = term.trim();
   const search = useQuery({
     queryKey: ["kb", child, track, query],
@@ -199,12 +213,33 @@ export function Knowledge({
           {note}
         </p>
       )}
+      {deletion.error && <p role="alert">{deletion.error.message}</p>}
       {search.error && <p role="alert">{search.error.message}</p>}
       {search.data?.items.map((item) => (
         <article className="sheet stack" key={item.id}>
           <div className="row">
             <span className={"pill source-" + track}>轨道 {track}</span>
             <h2>{item.title}</h2>
+            {track === "B" && item.track === "school_private" && (
+              <button
+                type="button"
+                className="link ml-auto"
+                disabled={deletion.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "删除《" + item.title + "》中的这段校本重点？",
+                    )
+                  ) {
+                    say("");
+                    deletion.mutate({ cid: child, id: item.id });
+                  }
+                }}
+              >
+                <Trash2 size={17} />
+                删除
+              </button>
+            )}
           </div>
           <p>{item.content}</p>
           {courses.some((u) => u.id === item.node) && (

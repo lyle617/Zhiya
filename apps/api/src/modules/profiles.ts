@@ -27,14 +27,23 @@ export function enqueueReflection(
 }
 const subjects = new Map<string, string>(courses.map((u) => [u.id, u.subject]));
 function subjectOf(topic: string) {
-  return (
-    subjects.get(topic) ??
-    (topic.startsWith("math.")
-      ? "数学"
-      : topic.startsWith("cn.") || topic === "essay"
-        ? "语文"
-        : "综合")
-  );
+  const subject = subjects.get(topic);
+  if (subject) return subject;
+  if (/^(math\.|cnm_)/.test(topic)) return "数学";
+  if (/^(cn\.|zh|chinese\.|sample\.zh\.)/.test(topic) || topic === "essay")
+    return "语文";
+  return "综合";
+}
+
+function evidenceJson(text: string): unknown {
+  const start = text.indexOf("{"),
+    end = text.lastIndexOf("}");
+  if (start < 0 || end < start) return;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
 }
 export function compile(db: DatabaseSync, child: string, subject?: string) {
   const p = db
@@ -139,7 +148,7 @@ export async function reflect(
           confidence: z.number().min(0).max(1),
           dimension: z.enum(["error_pattern", "milestone", "resilience"]),
         })
-        .safeParse(JSON.parse(res.text));
+        .safeParse(evidenceJson(res.text));
       if (parsed.success) {
         if (event.coaching && parsed.data.insight)
           insight = parsed.data.insight;
