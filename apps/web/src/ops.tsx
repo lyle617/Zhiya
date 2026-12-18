@@ -263,7 +263,7 @@ export function Ops() {
             });
           }}
         >
-          {taskKey === "embedding" && (
+          {(taskKey === "embedding" || taskKey === "asr") && (
             <div className="line">
               <button
                 type="button"
@@ -274,31 +274,40 @@ export function Ops() {
                     const el = fields.namedItem(key);
                     if (el instanceof HTMLInputElement) el.value = value;
                   };
-                  set(
-                    "base",
-                    "https://generativelanguage.googleapis.com/v1beta/openai/",
-                  );
-                  set("model", "gemini-embedding-2");
+                  if (taskKey === "asr") {
+                    set("base", "https://api.siliconflow.cn/v1");
+                    set("model", "FunAudioLLM/SenseVoiceSmall");
+                  } else {
+                    set(
+                      "base",
+                      "https://generativelanguage.googleapis.com/v1beta/openai/",
+                    );
+                    set("model", "gemini-embedding-2");
+                  }
                   set("key", "");
                 }}
               >
                 <WandSparkles />
-                填入 Google 默认配置
+                {taskKey === "asr"
+                  ? "填入硅基流动免费默认配置"
+                  : "填入 Google 默认配置"}
               </button>
-              <div className="stack min-w-0 break-all">
-                <span>
-                  轨道 A · 种子库 · {today?.seedIndex.embedding_model} ·{" "}
-                  {today?.seedIndex.embedding_dims} 维
-                </span>
-                <span>
-                  轨道 B · 家庭库 · {today?.index.embedding_model} ·{" "}
-                  {today?.index.embedding_dims} 维
-                  {today &&
-                    (today.index.embedding_dims !== 768 ||
-                      today.index.embedding_model !== today.index.expected) &&
-                    " · 需要重建"}
-                </span>
-              </div>
+              {taskKey === "embedding" && (
+                <div className="stack min-w-0 break-all">
+                  <span>
+                    轨道 A · 种子库 · {today?.seedIndex.embedding_model} ·{" "}
+                    {today?.seedIndex.embedding_dims} 维
+                  </span>
+                  <span>
+                    轨道 B · 家庭库 · {today?.index.embedding_model} ·{" "}
+                    {today?.index.embedding_dims} 维
+                    {today &&
+                      (today.index.embedding_dims !== 768 ||
+                        today.index.embedding_model !== today.index.expected) &&
+                      " · 需要重建"}
+                  </span>
+                </div>
+              )}
             </div>
           )}
           <div className="ops-grid">

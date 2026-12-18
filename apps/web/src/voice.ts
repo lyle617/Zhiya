@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ASR_SAMPLE_RATE, encodeAsrWav } from "@zhiya/shared";
 import { client } from "./api";
 
 type Recognizer = {
@@ -28,6 +29,30 @@ function recordingFormat() {
     "audio/ogg",
   ].find((m) => MediaRecorder.isTypeSupported?.(m));
 }
+async function prepareRecording(recording: Blob): Promise<Blob> {
+  if (!window.AudioContext || !window.OfflineAudioContext) return recording;
+  let decoder: AudioContext | undefined;
+  try {
+    decoder = new AudioContext();
+    const audio = await decoder.decodeAudioData(await recording.arrayBuffer());
+    const length = Math.ceil(audio.duration * ASR_SAMPLE_RATE);
+    const offline = new OfflineAudioContext(1, length, ASR_SAMPLE_RATE);
+    const source = offline.createBufferSource();
+    source.buffer = audio;
+    source.connect(offline.destination);
+    source.start();
+    const mono = await offline.startRendering();
+    return new Blob([encodeAsrWav(mono.getChannelData(0))], {
+      type: "audio/wav",
+    });
+  } catch {
+    // 部分 Safari 版本能录制 MP4，但无法解码自己的录音。
+    return recording;
+  } finally {
+    await decoder?.close().catch(() => {});
+  }
+}
+
 function asData(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -139,8 +164,11 @@ export function useVoiceInput({
           clearTimeout(timer);
           set("processing");
           try {
-            const blob = new Blob(parts, { type: format });
-            if (!blob.size || blob.size > 5 * 1024 * 1024) throw Error();
+            const recording = new Blob(parts, { type: format });
+            if (!recording.size) throw Error();
+            const blob = await prepareRecording(recording);
+            if (!active()) return;
+            if (blob.size > 5 * 1024 * 1024) throw Error();
             const audio = await asData(blob);
             if (!active()) return;
             const r = await client.asr.$post(

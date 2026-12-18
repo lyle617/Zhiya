@@ -653,6 +653,7 @@ export function Study({
                 <Coach
                   key={key}
                   cloudAsr={cloudAsr}
+                  subject={math ? "数学" : item.subject}
                   scratch={scratch?.key === key ? scratch.image : undefined}
                   onConsume={() => setScratch(undefined)}
                   onBusy={setInspectBusy}

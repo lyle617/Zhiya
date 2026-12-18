@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { seed, type Services } from "../context.ts";
 import { seal, routeSchema, taskKeys } from "../ai/router.ts";
-import { InputError } from "@zhiya/shared";
+import { ASR_SAMPLE_RATE, encodeAsrWav, InputError } from "@zhiya/shared";
 
 const task = z.object({ taskKey: z.enum(taskKeys) });
 const digest = (data: Buffer) =>
@@ -57,20 +57,7 @@ export function snapshot({ db, uploads }: Pick<Services, "db" | "uploads">) {
   }
 }
 function silentWav() {
-  const bytes = Buffer.alloc(44 + 9600);
-  bytes.write("RIFF");
-  bytes.writeUInt32LE(bytes.length - 8, 4);
-  bytes.write("WAVEfmt ", 8);
-  bytes.writeUInt32LE(16, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(16000, 24);
-  bytes.writeUInt32LE(32000, 28);
-  bytes.writeUInt16LE(2, 32);
-  bytes.writeUInt16LE(16, 34);
-  bytes.write("data", 36);
-  bytes.writeUInt32LE(bytes.length - 44, 40);
-  return bytes;
+  return encodeAsrWav(new Float32Array(ASR_SAMPLE_RATE * 0.3));
 }
 export function ops(ctx: Services) {
   const { provider, db } = ctx;

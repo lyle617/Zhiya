@@ -140,3 +140,33 @@ export const answerInput = z.object({
 export const pin = z.string().regex(/^\d{6}$/);
 
 export class InputError extends Error {}
+
+export const ASR_SAMPLE_RATE = 16000;
+
+// 单声道 PCM16，小端序。输入已重采样到 ASR_SAMPLE_RATE。
+export function encodeAsrWav(samples: Float32Array) {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  const ascii = new TextEncoder();
+  bytes.set(ascii.encode("RIFF"));
+  view.setUint32(4, bytes.length - 8, true);
+  bytes.set(ascii.encode("WAVEfmt "), 8);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, ASR_SAMPLE_RATE, true);
+  view.setUint32(28, ASR_SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  bytes.set(ascii.encode("data"), 36);
+  view.setUint32(40, bytes.length - 44, true);
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.min(1, Math.max(-1, samples[i]));
+    view.setInt16(
+      44 + i * 2,
+      Math.round(value * (value < 0 ? 32768 : 32767)),
+      true,
+    );
+  }
+  return bytes;
+}

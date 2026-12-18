@@ -15,11 +15,13 @@ export function Coach({
   index,
   onLocal,
   cloudAsr,
+  subject,
   scratch,
   onConsume,
   onBusy,
 }: {
   cloudAsr: boolean;
+  subject?: string;
   scratch?: string;
   onConsume: () => void;
   onBusy: (busy: boolean) => void;
@@ -39,6 +41,12 @@ export function Coach({
   const [editing, edit] = useState(false);
   const voice = useVoiceInput({
     cloudAsr,
+    hint:
+      subject === "数学"
+        ? "小学数学：数位、个位、十位、进位、退位、竖式、乘法口诀、余数。"
+        : subject === "语文"
+          ? "小学语文：拼音、声母、韵母、声调、偏旁、笔顺、形近字。"
+          : undefined,
     onResult: (text) => {
       edit(true);
       ask(text.slice(0, 300));

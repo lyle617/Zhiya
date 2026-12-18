@@ -1097,3 +1097,61 @@ test("ASR 加密配置、静音探测、孩子上传中文语音与额度", asyn
     18,
   );
 });
+
+test("硅基流动识别只发音频和模型，通用端点 400 后精简字段重试一次", async (t) => {
+  const { db } = setup(t);
+  const forms: FormData[] = [];
+  const urls: string[] = [];
+  const statuses = [200, 400, 200, 400, 400, 400];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const form = init.body as FormData;
+    const snapshot = new FormData();
+    form.forEach((value, key) => snapshot.append(key, value));
+    forms.push(snapshot);
+    urls.push(url);
+    return Response.json({ text: "个位进一" }, { status: statuses.shift() });
+  });
+  const config = {
+    ASR_API_KEY: "mock",
+    ASR_BASE_URL: "https://api.siliconflow.cn/v1/",
+    ASR_MODEL: "FunAudioLLM/SenseVoiceSmall",
+  };
+  const audio = new Uint8Array([3, 4]);
+  const silicon = createRouter(db, config);
+  assert.equal(
+    await silicon.transcribeAudio(audio, "audio/wav", "数学"),
+    "个位进一",
+  );
+  assert.equal(urls[0], "https://api.siliconflow.cn/v1/audio/transcriptions");
+  assert.deepEqual([...forms[0].keys()], ["file", "model"]);
+  const groq = createRouter(db, {
+    ...config,
+    ASR_BASE_URL: "https://api.groq.com/openai/v1",
+    ASR_MODEL: "whisper-large-v3-turbo",
+  });
+  assert.equal(
+    await groq.transcribeAudio(audio, "audio/wav", "古诗"),
+    "个位进一",
+  );
+  assert.equal(forms[1].get("language"), "zh");
+  assert.equal(forms[1].get("prompt"), "古诗");
+  assert.deepEqual([...forms[2].keys()], ["file", "model"]);
+  assert.deepEqual(
+    new Uint8Array(await (forms[2].get("file") as File).arrayBuffer()),
+    audio,
+  );
+  assert.equal(forms[2].get("model"), "whisper-large-v3-turbo");
+  await assert.rejects(groq.transcribeAudio(audio, "audio/wav"));
+  assert.equal(forms.length, 5);
+  db.prepare("INSERT OR REPLACE INTO setting VALUES('ai_limits',?)").run(
+    JSON.stringify({ calls: 6, tokens: 0 }),
+  );
+  await assert.rejects(groq.transcribeAudio(audio, "audio/wav"), /额度/);
+  assert.equal(forms.length, 6);
+  assert.equal(
+    db
+      .prepare("SELECT count(*) n FROM ai_telemetry_logs WHERE task_key='asr'")
+      .get()?.n,
+    6,
+  );
+});

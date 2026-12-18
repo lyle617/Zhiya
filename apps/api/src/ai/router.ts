@@ -322,33 +322,44 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
       "voice." + (format === "mpeg" ? "mp3" : format),
     );
     form.set("model", config.model_id);
-    form.set("language", "zh");
-    if (prompt) form.set("prompt", prompt);
-    const ticket = start("asr", config.model_id);
+    const url = config.base_url.replace(/\/+$/, "") + "/audio/transcriptions";
+    const host = new URL(url).hostname;
+    const minimal = /(^|\.)siliconflow\.(cn|com)\.?$/i.test(host);
+    if (!minimal) {
+      form.set("language", "zh");
+      if (prompt) form.set("prompt", prompt);
+    }
     const signal = AbortSignal.timeout(config.timeout_ms);
-    try {
-      const response = await fetch(
-        config.base_url.replace(/\/+$/, "") + "/audio/transcriptions",
-        {
+    for (;;) {
+      const ticket = start("asr", config.model_id);
+      try {
+        const response = await fetch(url, {
           method: "POST",
           headers: { Authorization: "Bearer " + key },
           body: form,
           signal,
           redirect: "error",
-        },
-      );
-      if (!response.ok) throw Error();
-      const result = await response.json();
-      if (typeof result.text !== "string") throw Error();
-      ticket.finish(
-        undefined,
-        undefined,
-        Number(result.usage?.total_tokens) || 0,
-      );
-      return result.text.trim();
-    } catch {
-      ticket.finish(undefined, signal.aborted ? "timeout" : "asr_failed");
-      throw new InputError("语音识别暂不可用，请再试一次。");
+        });
+        if (response.status === 400 && form.has("language")) {
+          await response.body?.cancel();
+          ticket.finish(undefined, "asr_http_400");
+          form.delete("language");
+          form.delete("prompt");
+          continue;
+        }
+        if (!response.ok) throw Error();
+        const result = await response.json();
+        if (typeof result.text !== "string") throw Error();
+        ticket.finish(
+          undefined,
+          undefined,
+          Number(result.usage?.total_tokens) || 0,
+        );
+        return result.text.trim();
+      } catch {
+        ticket.finish(undefined, signal.aborted ? "timeout" : "asr_failed");
+        throw new InputError("语音识别暂不可用，请再试一次。");
+      }
     }
   }
   async function embedText(
