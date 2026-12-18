@@ -112,6 +112,7 @@ export function Scratch({
   onInspect?: (jpeg: string) => void;
   inspectBusy?: boolean;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [erase, tool] = useState(false);
   const [hasInk, ink] = useState(false);
   function updateInk() {
@@ -180,7 +181,11 @@ export function Scratch({
     ctx.stroke();
   }
   return (
-    <details className="scratch" open={defaultOpen}>
+    <details
+      className="scratch"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>
         <PencilLine size={19} />
         方格草稿纸

@@ -251,6 +251,7 @@ export async function tutorTurn(ctx: Services, t: Turn) {
   if (available.fallback_model) steps.push("backup");
   let prompt = t.prompt;
   for (const step of steps) {
+    if (t.signal.aborted) return;
     if (step === "transcript" && t.scratchImage) {
       try {
         const notes = await reviewPhoto(
@@ -259,6 +260,8 @@ export async function tutorTurn(ctx: Services, t: Turn) {
           "photo",
           t.lesson.grade,
           "仅客观转写孩子写出的数字、数位与步骤。严禁计算或输出标准答案。模糊处注明看不清。",
+          false,
+          t.signal,
         );
         prompt =
           t.prompt +
@@ -266,6 +269,7 @@ export async function tutorTurn(ctx: Services, t: Turn) {
           notes.slice(0, 1200);
         images.length = 0;
       } catch {
+        if (t.signal.aborted) return;
         continue;
       }
     }

@@ -20,6 +20,12 @@ const names = {
   variant_gen: "变式出题",
 };
 type Key = keyof typeof names;
+function fillPreset(form: HTMLFormElement, base: string, model: string) {
+  for (const [name, value] of Object.entries({ base, model, key: "" })) {
+    const field = form.elements.namedItem(name);
+    if (field instanceof HTMLInputElement) field.value = value;
+  }
+}
 export function Ops() {
   const [taskKey, select] = useState<Key>("vision_grade");
   const [message, note] = useState("");
@@ -264,27 +270,25 @@ export function Ops() {
           }}
         >
           {(taskKey === "embedding" || taskKey === "asr") && (
-            <div className="line">
+            <div className="row">
               <button
                 type="button"
                 className="soft"
                 onClick={(e) => {
-                  const fields = e.currentTarget.form!.elements;
-                  const set = (key: string, value: string) => {
-                    const el = fields.namedItem(key);
-                    if (el instanceof HTMLInputElement) el.value = value;
-                  };
+                  const form = e.currentTarget.form!;
                   if (taskKey === "asr") {
-                    set("base", "https://api.siliconflow.cn/v1");
-                    set("model", "FunAudioLLM/SenseVoiceSmall");
-                  } else {
-                    set(
-                      "base",
-                      "https://generativelanguage.googleapis.com/v1beta/openai/",
+                    fillPreset(
+                      form,
+                      "https://api.siliconflow.cn/v1",
+                      "FunAudioLLM/SenseVoiceSmall",
                     );
-                    set("model", "gemini-embedding-2");
+                  } else {
+                    fillPreset(
+                      form,
+                      "https://generativelanguage.googleapis.com/v1beta/openai/",
+                      "gemini-embedding-2",
+                    );
                   }
-                  set("key", "");
                 }}
               >
                 <WandSparkles />
@@ -292,6 +296,22 @@ export function Ops() {
                   ? "填入硅基流动免费默认配置"
                   : "填入 Google 默认配置"}
               </button>
+              {taskKey === "asr" && (
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={(e) =>
+                    fillPreset(
+                      e.currentTarget.form!,
+                      "https://api.groq.com/openai/v1",
+                      "whisper-large-v3-turbo",
+                    )
+                  }
+                >
+                  <WandSparkles />
+                  填入 Groq 免费配置
+                </button>
+              )}
               {taskKey === "embedding" && (
                 <div className="stack min-w-0 break-all">
                   <span>

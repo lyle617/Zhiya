@@ -1025,6 +1025,81 @@ for (const fallback of [false, true]) {
     },
   );
 }
+test(
+  "打断草稿转写会断开视觉请求并跳过备用模型",
+  { timeout: 8000 },
+  async (t) => {
+    const { req, db, child } = setup(t);
+    let calls = 0;
+  const vision = createServer((request) => {
+      calls++;
+      request.resume();
+    });
+    vision.listen(0, "127.0.0.1");
+    await once(vision, "listening");
+    t.after(() => {
+      vision.closeAllConnections();
+      vision.close();
+    });
+    const port = (vision.address() as { port: number }).port;
+    const base_url = await mock(t);
+    for (const [key, config] of [
+      ["socratic_tutor", { base_url, model_id: "text-only" }],
+      [
+        "vision_grade",
+        {
+          base_url: "http://127.0.0.1:" + port + "/v1",
+          model_id: "vision",
+          fallback_model: "backup",
+        },
+      ],
+    ] as const) {
+      const saved = await req(
+        "admin/ai-routes/" + key,
+        {
+          provider_type: "custom",
+          api_key: "test",
+          ...config,
+        },
+        "PUT",
+      );
+      assert.ok(saved.ok);
+    }
+    await req("plan", {
+      child,
+      key: randomUUID(),
+      items: [{ unit: "cnm_p039", kind: "sync", count: 3, mode: "bank" }],
+    });
+    const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
+    await req("switch", { child, pin: "123456" });
+    const { sid } = await (
+      await req("tutor/sessions", { task, index: 0 })
+    ).json();
+    const path = "tutor/sessions/" + sid + "/";
+    const runId = randomUUID();
+  const started = once(vision, "request");
+  const stream = await req(path + "stream", {
+      runId,
+      prompt: "请看看竖式",
+      scratchImage:
+        "data:image/jpeg;base64," +
+        Buffer.from("test-scratch").toString("base64"),
+    });
+  const [, response] = await started;
+  const closed = once(response, "close");
+    assert.ok((await req(path + "interrupt", { runId, rendered: "" })).ok);
+  await Promise.all([stream.text(), closed]);
+    assert.equal(calls, 1);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT block_reason FROM ai_telemetry_logs WHERE task_key='vision_grade'",
+        )
+        .get()?.block_reason,
+      "interrupted",
+    );
+  },
+);
 test("ASR 加密配置、静音探测、孩子上传中文语音与额度", async (t) => {
   const uploads: FormData[] = [];
   const server = createServer(async (req, res) => {

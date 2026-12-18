@@ -73,7 +73,6 @@ export function useVoiceInput({
   const win = window as SpeechWindow;
   const Recognition = win.SpeechRecognition ?? win.webkitSpeechRecognition;
   const format = cloudAsr ? recordingFormat() : undefined;
-  const [reason, disable] = useState("");
   const [error, fail] = useState("");
   const [status, set] = useState<
     "idle" | "starting" | "listening" | "processing"
@@ -81,22 +80,11 @@ export function useVoiceInput({
   const run = useRef<{ cancel: () => void; stop: () => void } | null>(null);
   const unavailableReason = !window.isSecureContext
     ? "局域网 HTTP 暂不支持麦克风，请改用打字或配置 HTTPS。"
-    : reason ||
-      (!format && !Recognition
-        ? "此设备暂不支持语音输入，可用打字或点选。"
-        : "");
+    : !format && !Recognition
+      ? "此设备暂不支持语音输入，可用打字或点选。"
+      : "";
   useEffect(() => {
-    let live = true;
-    if (window.isSecureContext && navigator.mediaDevices?.enumerateDevices)
-      void navigator.mediaDevices
-        .enumerateDevices()
-        .then((devices) => {
-          if (live && !devices.some((d) => d.kind === "audioinput"))
-            disable("没有检测到麦克风，可用打字或点选。");
-        })
-        .catch(() => {});
     return () => {
-      live = false;
       const current = run.current;
       run.current = null;
       current?.cancel();
@@ -137,10 +125,23 @@ export function useVoiceInput({
       if (text?.trim()) onResult(text.trim());
       else fail("没有听清，请再说一次。");
     }
-    function unavailable() {
+    function microphoneError(code: string) {
       if (!active()) return;
       cancel();
-      disable("麦克风暂不可用，请检查设备和录音权限。");
+      switch (code) {
+        case "NotAllowedError":
+        case "PermissionDeniedError":
+        case "not-allowed":
+        case "service-not-allowed":
+          fail("请在浏览器设置中允许麦克风和语音识别权限后重试。");
+          break;
+        case "NotFoundError":
+        case "audio-capture":
+          fail("没有检测到麦克风，请接入设备后重试。");
+          break;
+        default:
+          fail("麦克风暂不可用，请稍后重试。");
+      }
     }
     try {
       if (format) {
@@ -202,13 +203,8 @@ export function useVoiceInput({
           finish(text);
         };
         engine.onerror = (e) => {
-          if (
-            ["not-allowed", "audio-capture", "service-not-allowed"].includes(
-              e.error,
-            )
-          )
-            unavailable();
-          else finish();
+          if (e.error === "no-speech") finish();
+          else microphoneError(e.error);
         };
         engine.onend = () => finish();
         engine.start();
@@ -231,8 +227,8 @@ export function useVoiceInput({
         set("listening");
         timer = window.setTimeout(session.stop, 30000);
       }
-    } catch {
-      unavailable();
+    } catch (err) {
+      microphoneError(err instanceof Error ? err.name : "");
     }
   }
   return {

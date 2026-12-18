@@ -465,18 +465,28 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
     };
     return { models, model, options, timeout: config.timeout_ms };
   }
-  async function complete(key: TaskKey, context: Context, verify = false) {
+  async function complete(
+    key: TaskKey,
+    context: Context,
+    verify = false,
+    signal?: AbortSignal,
+  ) {
     const fallback = settings(key).fallback_model;
     for (const backup of fallback && !verify ? [false, true] : [false]) {
+      signal?.throwIfAborted();
       const { models, model, options, timeout } = connect(key, backup, verify);
       const attempt = start(key, model.id);
       let result: AssistantMessage | undefined;
-      const signal = AbortSignal.timeout(timeout);
+      const deadline = AbortSignal.timeout(timeout);
+      const attemptSignal = signal
+        ? AbortSignal.any([signal, deadline])
+        : deadline;
       try {
         result = await models.completeSimple(model, context, {
           ...options,
-          signal,
+          signal: attemptSignal,
         });
+        attemptSignal.throwIfAborted();
         const text = result.content
           .filter((c) => c.type === "text")
           .map((c) => c.text)
@@ -486,7 +496,11 @@ export function createRouter(db: DatabaseSync, env: Env = {}) {
         attempt.finish(result);
         return { text, id: attempt.id };
       } catch {
-        attempt.finish(result, signal.aborted ? "timeout" : "provider_error");
+        if (signal?.aborted) {
+          attempt.finish(result, "interrupted");
+          throw signal.reason;
+        }
+        attempt.finish(result, deadline.aborted ? "timeout" : "provider_error");
       }
     }
     throw new InputError("模型服务暂不可用，请重试。");

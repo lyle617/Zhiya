@@ -113,6 +113,7 @@ export function Coach({
     void begin("请看看我的竖式，哪一步需要检查？", false, scratch);
   }, [scratch, sid, busy]);
   async function begin(prompt: string, stuck = false, scratchImage?: string) {
+    voice.cancel();
     if (!sid || current.current) return;
     const run = {
       runId: uuid(),

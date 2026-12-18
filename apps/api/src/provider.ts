@@ -21,6 +21,7 @@ export async function reviewPhoto(
   grade: number,
   instructions?: string,
   verify = false,
+  signal?: AbortSignal,
 ) {
   const match = /^data:image\/(jpeg|png);base64,([\w+/=]+)$/.exec(image);
   if (!match) throw new InputError("请选择清晰的照片。");
@@ -55,6 +56,7 @@ export async function reviewPhoto(
       ],
     },
     verify,
+    signal,
   );
   return result.text;
 }

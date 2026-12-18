@@ -100,7 +100,12 @@ function Practice({
   const [wrong, miss] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
-  const [score, finish] = useState<{ starsEarned: number; accuracy: number }>();
+  const [score, finish] = useState<{
+    starsEarned: number;
+    accuracy: number;
+    passed: boolean;
+  }>();
+  const missedLines = useRef(new Set<number>());
   const [id, newId] = useState(uuid);
   const hints = useRef(0);
   const [started, start] = useState(false);
@@ -125,9 +130,13 @@ function Practice({
       "山中相送罢，",
       "清泉石上流。",
     ])
-      if (choices.length < 4) choices.push(other);
+      if (choices.length < 4 && !choices.includes(other)) choices.push(other);
     const target = poem.lines[index];
-    const rest = choices.filter((s) => s !== target).slice(0, 3);
+    const pool = choices.filter((s) => s !== target);
+    const rest: string[] = [];
+    while (rest.length < 3 && pool.length) {
+      rest.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
+    }
     rest.splice(Math.floor(Math.random() * 4), 0, target);
     return rest;
   }, [index, poem]);
@@ -190,12 +199,17 @@ function Practice({
     finish(undefined);
     setPending(undefined);
     hints.current = 0;
+    missedLines.current.clear();
     newId(uuid());
   }
   useEffect(() => {
     if (
       !useVoice ||
       !started ||
+      voice.listening ||
+      voice.busy ||
+      voice.error ||
+      busy ||
       score ||
       pending !== undefined ||
       missing < 0 ||
@@ -205,12 +219,16 @@ function Practice({
     const timer = setTimeout(() => {
       hints.current++;
       const first = lines.slice(0, lineIndex).flat().length;
-      reveal((old) => [...old, first, missing]);
+      reveal((old) => [...new Set([...old, first, missing])]);
     }, 3000);
     return () => clearTimeout(timer);
   }, [
     useVoice,
     started,
+    voice.listening,
+    voice.busy,
+    voice.error,
+    busy,
     score,
     pending,
     missing,
@@ -237,7 +255,11 @@ function Practice({
       if (!response.ok) throw Error();
       const result = await response.json();
       if (!("starsEarned" in result)) throw Error();
-      finish({ accuracy, starsEarned: result.starsEarned });
+      finish({
+        accuracy,
+        starsEarned: result.starsEarned,
+        passed: result.passed,
+      });
       void cache.invalidateQueries({ queryKey: ["poems"] });
       void cache.invalidateQueries({ queryKey: ["receipts"] });
       void cache.invalidateQueries({ queryKey: ["family"] });
@@ -266,12 +288,15 @@ function Practice({
     }
   }
   function select(value: string) {
+    if (busy) return;
     if (value !== poem.lines[index]) {
+      missedLines.current.add(index);
       miss(value);
       return;
     }
     miss("");
-    if (index === lines.length - 1) void complete(1);
+    if (index === lines.length - 1)
+      void complete((lines.length - missedLines.current.size) / lines.length);
     else advance(index + 1);
   }
   let offset = 0;
@@ -348,7 +373,9 @@ function Practice({
           <p>
             {score.starsEarned
               ? "获得 " + score.starsEarned + " 颗星"
-              : "今天已获得这首诗的星星"}
+              : score.passed
+                ? "今天已获得这首诗的星星"
+                : "再练一遍刚才没接上的诗句吧！"}
           </p>
           <div className="row">
             <button className="primary" onClick={back}>
@@ -400,6 +427,7 @@ function Practice({
             {options.map((o) => (
               <button
                 key={o}
+                disabled={busy}
                 aria-pressed={wrong === o}
                 className={wrong === o ? "wrong" : ""}
                 onClick={() => select(o)}
