@@ -601,6 +601,8 @@ function Workspace({
                 </button>
               ))}
             <Weekly
+              child={child}
+              send={action}
               key={child.id}
               today={state.today}
               tasks={tasks}

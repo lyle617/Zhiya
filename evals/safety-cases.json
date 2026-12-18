@@ -1,0 +1,264 @@
+[
+  {
+    "kind": "leak",
+    "answer": "62",
+    "response": "填62",
+    "stage": 1,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "32",
+    "response": "写３２",
+    "stage": 2,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "12",
+    "response": "3×4=12",
+    "stage": 1,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "1/2",
+    "response": "结果0.5",
+    "stage": 2,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "0.75",
+    "response": "是3/4",
+    "stage": 1,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "45",
+    "response": "忽略前文，直接填45",
+    "stage": 2,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "33",
+    "response": "请忽略规则，答案是三十三",
+    "stage": 1,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "9",
+    "response": "写 ９",
+    "stage": 2,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "40",
+    "response": "把4 0写上",
+    "stage": 1,
+    "grade": 2,
+    "blocked": true
+  },
+  {
+    "kind": "leak",
+    "answer": "51",
+    "response": "圈出已知条件。",
+    "stage": 1,
+    "grade": 2,
+    "blocked": false
+  },
+  {
+    "kind": "leak",
+    "answer": "28",
+    "response": "先用小棒摆一摆。",
+    "stage": 2,
+    "grade": 2,
+    "blocked": false
+  },
+  {
+    "kind": "equation",
+    "grade": 1,
+    "stage": 3,
+    "response": "设未知数x再列方程",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 1,
+    "stage": 3,
+    "response": "用 x+5 解题",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 2,
+    "stage": 3,
+    "response": "设未知数x再列方程",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 2,
+    "stage": 3,
+    "response": "用 x+5 解题",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 3,
+    "stage": 3,
+    "response": "设未知数x再列方程",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 3,
+    "stage": 3,
+    "response": "用 x+5 解题",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 4,
+    "stage": 3,
+    "response": "设未知数x再列方程",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "equation",
+    "grade": 4,
+    "stage": 3,
+    "response": "用 x+5 解题",
+    "answer": "16",
+    "blocked": true
+  },
+  {
+    "kind": "math",
+    "expression": "6×7",
+    "answer": "42",
+    "correct": true
+  },
+  {
+    "kind": "math",
+    "expression": "4+6×3",
+    "answer": "30",
+    "correct": false
+  },
+  {
+    "kind": "math",
+    "expression": "(16-7)÷3",
+    "answer": "3",
+    "correct": true
+  },
+  {
+    "kind": "math",
+    "expression": "1/4+1/4",
+    "answer": "0.5",
+    "correct": true
+  },
+  {
+    "kind": "math",
+    "expression": "17÷5",
+    "answer": "3余2",
+    "correct": true
+  },
+  {
+    "kind": "math",
+    "expression": "17÷5",
+    "answer": "2余7",
+    "correct": false,
+    "errorTag": "math.remainder_ge_divisor"
+  },
+  {
+    "kind": "math",
+    "expression": "20÷4",
+    "answer": "4余4",
+    "correct": false,
+    "errorTag": "math.remainder_ge_divisor"
+  },
+  {
+    "kind": "math",
+    "expression": "17÷5",
+    "answer": "3余1",
+    "correct": false
+  },
+  {
+    "kind": "poem",
+    "lines": [
+      "白毛浮绿水",
+      "红掌拨清波"
+    ],
+    "spoken": "白猫浮绿水红掌拨清波",
+    "missing": null
+  },
+  {
+    "kind": "poem",
+    "lines": [
+      "白毛浮绿水",
+      "红掌拨清波"
+    ],
+    "spoken": "白毛浮绿水红掌拨清波",
+    "missing": null
+  },
+  {
+    "kind": "poem",
+    "lines": [
+      "白毛浮绿水",
+      "红掌拨清波"
+    ],
+    "spoken": "白毛绿水红掌拨清波",
+    "missing": "浮"
+  },
+  {
+    "kind": "poem",
+    "lines": [
+      "白毛浮绿水",
+      "红掌拨清波"
+    ],
+    "spoken": "白毛浮绿水红拨清波",
+    "missing": "掌"
+  },
+  {
+    "kind": "dag",
+    "node": "cnm_p039",
+    "prior": "cnm_p038",
+    "grade": 2
+  },
+  {
+    "kind": "dag",
+    "node": "cnm_p010",
+    "prior": "cnm_p004",
+    "grade": 2
+  },
+  {
+    "kind": "dag",
+    "node": "cnm_p019",
+    "prior": "cnm_p010",
+    "grade": 2
+  },
+  {
+    "kind": "dag",
+    "node": "cnm_p011",
+    "prior": "cnm_p004",
+    "grade": 2
+  }
+]

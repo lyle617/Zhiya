@@ -19,6 +19,10 @@
     "pack:build": "node tools/init.mjs --build && pnpm seed:build",
     "seed:build": "pnpm --filter @zhiya/data-packs build",
     "pack:verify": "node tools/init.mjs --verify",
+    "eval:run": "tsx evals/run.ts",
     "report": "node practice/report.mjs"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0"
   }
 }

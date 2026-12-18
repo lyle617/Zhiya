@@ -63,39 +63,41 @@ async function mock(
       res.end();
       return;
     }
-    const reply = content.includes("仅客观转写")
-      ? "个位的数字写在十位下面。"
-      : content.includes("请看看竖式")
-        ? "检查个位对齐了吗？"
-        : content.includes("根据小学教材范围出题")
-          ? JSON.stringify({
-              items: [2, 3, 4].map((n) => ({
-                unit: "cnm_p039",
-                type: "填空",
-                stem: "有" + n + "组卡片，每组有5张，一共多少张？",
-                answer: String(n * 5),
-                explanation: "用每组张数乘组数来计算。",
-              })),
-            })
-          : content.includes("逐题独立求解")
+    const reply = content.includes("30秒学情周报")
+      ? (reflection ?? "{}")
+      : content.includes("仅客观转写")
+        ? "个位的数字写在十位下面。"
+        : content.includes("请看看竖式")
+          ? "检查个位对齐了吗？"
+          : content.includes("根据小学教材范围出题")
             ? JSON.stringify({
                 items: [2, 3, 4].map((n) => ({
-                  valid: true,
-                  result: String(n * 5),
+                  unit: "cnm_p039",
+                  type: "填空",
+                  stem: "有" + n + "组卡片，每组有5张，一共多少张？",
+                  answer: String(n * 5),
+                  explanation: "用每组张数乘组数来计算。",
                 })),
               })
-            : content.includes("生字词")
-              ? '["春天","月亮","天空"]'
-              : content.includes("box")
-                ? '[{"number":"1","stem":"3×4＝□","value":"11","answer":"12","clear":true,"box":[10,20,60,20]}]'
-                : content.includes("confidence")
-                  ? (reflection ??
-                    '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}')
-                  : content.includes("追问测试")
-                    ? "从右往左看看。"
-                    : content.includes("辅导") || content.includes("伴学老师")
-                      ? "先找出题目里的条件。"
-                      : "OK";
+            : content.includes("逐题独立求解")
+              ? JSON.stringify({
+                  items: [2, 3, 4].map((n) => ({
+                    valid: true,
+                    result: String(n * 5),
+                  })),
+                })
+              : content.includes("生字词")
+                ? '["春天","月亮","天空"]'
+                : content.includes("box")
+                  ? '[{"number":"1","stem":"3×4＝□","value":"11","answer":"12","clear":true,"box":[10,20,60,20]}]'
+                  : content.includes("confidence")
+                    ? (reflection ??
+                      '{"label":"注意按顺序检查计算步骤","confidence":0.8,"dimension":"error_pattern"}')
+                    : content.includes("追问测试")
+                      ? "从右往左看看。"
+                      : content.includes("辅导") || content.includes("伴学老师")
+                        ? "先找出题目里的条件。"
+                        : "OK";
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     function send(delta: object, finish_reason: string | null = null) {
       res.write(
@@ -1031,7 +1033,7 @@ test(
   async (t) => {
     const { req, db, child } = setup(t);
     let calls = 0;
-  const vision = createServer((request) => {
+    const vision = createServer((request) => {
       calls++;
       request.resume();
     });
@@ -1077,18 +1079,18 @@ test(
     ).json();
     const path = "tutor/sessions/" + sid + "/";
     const runId = randomUUID();
-  const started = once(vision, "request");
-  const stream = await req(path + "stream", {
+    const started = once(vision, "request");
+    const stream = await req(path + "stream", {
       runId,
       prompt: "请看看竖式",
       scratchImage:
         "data:image/jpeg;base64," +
         Buffer.from("test-scratch").toString("base64"),
     });
-  const [, response] = await started;
-  const closed = once(response, "close");
+    const [, response] = await started;
+    const closed = once(response, "close");
     assert.ok((await req(path + "interrupt", { runId, rendered: "" })).ok);
-  await Promise.all([stream.text(), closed]);
+    await Promise.all([stream.text(), closed]);
     assert.equal(calls, 1);
     assert.equal(
       db
@@ -1229,4 +1231,125 @@ test("硅基流动识别只发音频和模型，通用端点 400 后精简字段
       .get()?.n,
     6,
   );
+});
+
+test("扫码识读以原卷为准，发布原子更新错题、复习卡和卷状态", async (t) => {
+  const messages: string[] = [];
+  const { req, db, child, tick } = setup(t, await mock(t, [], messages));
+  const taskId = randomUUID(),
+    other = randomUUID();
+  db.prepare(
+    "INSERT INTO children(id,name,grade,term,minutes,interests) VALUES(?,'另一位',2,'上',15,'')",
+  ).run(other);
+  const stem = "6＋5＝□";
+  db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+    taskId,
+    child,
+    "2026-06-01",
+    "print",
+    "纸笔练习",
+    JSON.stringify([
+      { stem, unit: "cnm_p039", answer: "11", explanation: "秘密讲解" },
+    ]),
+    "[]",
+    Date.now(),
+  );
+  db.prepare(
+    "INSERT INTO mistakes(id,child_id,subject,item_kind,node_id,stem_text,correct_answer) VALUES('old',?,'数学','question','cnm_p039',?,'11')",
+  ).run(child, stem);
+  const { paperCode } = await (
+    await req("generated-papers", { taskId, layoutMode: "large" })
+  ).json();
+  const data = {
+    child,
+    kind: "photo",
+    image: "data:image/png;base64,YQ==",
+    paperCode,
+  };
+  assert.equal((await req("photo", { ...data, child: other })).status, 422);
+  const { jobId } = await (await req("photo", data)).json();
+  await tick();
+  assert.ok(messages[0].includes(stem));
+  assert.ok(!messages[0].includes("秘密讲解"));
+  const { paperId: id } = await (await req("media-jobs/" + jobId)).json();
+  const page = await (await req("paper", { id, child })).json();
+  assert.equal(page.paperCode, paperCode);
+  const row = page.rows[0];
+  assert.equal(row.stem, stem);
+  assert.equal(row.answer, "11");
+  assert.match(row.reason, /已对齐原卷标准答案/);
+  const archive = {
+    id,
+    child,
+    paperCode,
+    version: 1,
+    rows: [{ ...row, answer: "99", status: "accept" }],
+    publish: true,
+  };
+  assert.equal((await req("archive", archive)).status, 200);
+  assert.equal((await req("archive", archive)).status, 200);
+  assert.equal(
+    db.prepare("SELECT status FROM generated_papers").get()?.status,
+    "graded",
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM fsrs_review_logs WHERE channel='paper_qr'",
+      )
+      .get()?.n,
+    1,
+  );
+  assert.equal(
+    db.prepare("SELECT reps FROM fsrs_cards WHERE mistake_id='old'").get()
+      ?.reps,
+    1,
+  );
+});
+test("白话周报解析代码块，过滤越册建议并统计重复错因", async (t) => {
+  const response = {
+    highlights: "完成了一次订正。",
+    diagnosis: "再练口诀。",
+    advice: "先摆一摆。",
+    draft: [
+      { unit: "fake", kind: "sync", count: 3, reason: "无效" },
+      {
+        unit: "cnm_p039",
+        kind: "interactive_drill",
+        pluginType: "math.calc_choice",
+        count: 4,
+        reason: "巩固口诀",
+      },
+    ],
+  };
+  const { req, child, db } = setup(
+    t,
+    await mock(t, [], [], [], "```json\n" + JSON.stringify(response) + "\n```"),
+  );
+  const at = Date.parse("2026-06-02");
+  const item = { unit: "cnm_p039", stem: "3×4", answer: "12" };
+  db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+    randomUUID(),
+    child,
+    "2026-06-02",
+    "sync",
+    "乘法",
+    JSON.stringify([item, item]),
+    JSON.stringify([
+      { correct: false, at, correction: { at } },
+      { correct: false, at },
+    ]),
+    at,
+  );
+  const report = await (
+    await req("children/" + child + "/weekly-summary", {
+      start: "2026-06-01",
+      end: "2026-06-07",
+    })
+  ).json();
+  assert.equal(report.via, "ai");
+  assert.equal(report.stats.method, 2);
+  assert.equal(report.stats.corrected, 1);
+  assert.equal(report.draft.length, 1);
+  assert.equal(report.draft[0].unit, "cnm_p039");
 });

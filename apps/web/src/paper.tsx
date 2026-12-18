@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useView, uuid } from "./api";
 import { useState, useEffect, useRef } from "react";
 import { Archive, Camera, Plus, Save, Upload } from "lucide-react";
@@ -48,6 +49,22 @@ export function Paper({
   const [id, setId] = useState(() => page || uuid());
   const detailRef = useRef<HTMLDivElement>(null);
   const cropFiles = useRef(new Map<string, string>());
+  const [paperCode, setCode] = useState("");
+  const validCode = /^ZY-[2-9A-HJ-NP-Z]{6}$/.test(paperCode);
+  const link = useQuery({
+    queryKey: ["paper-code", child.id, paperCode],
+    enabled: validCode,
+    retry: false,
+    queryFn: async () => {
+      const r = await client["generated-papers"][":code"].$get({
+        param: { code: paperCode },
+        query: { childId: child.id },
+      });
+      if (!r.ok) throw Error("未找到当前孩子的巩固卷，请核对卷号。");
+      return r.json();
+    },
+  });
+  const unverified = !!paperCode && !link.data;
   const [version, setVersion] = useState(0);
   const [image, show] = useState("");
   const [rows, setRows] = useState<PaperLine[]>([]);
@@ -118,6 +135,7 @@ export function Paper({
           reader.readAsDataURL(blob);
         }
         cropFiles.current = new Map(p.crops.map((c) => [c.box, c.file]));
+        setCode(p.paperCode ?? "");
         setVersion(p.version);
         setRows(p.rows);
         select(
@@ -170,6 +188,10 @@ export function Paper({
     try {
       const node = document.createElement("canvas");
       await openImage(file, node);
+      const detected = await import("./qr")
+        .then(({ decodeQrFromCanvas }) => decodeQrFromCanvas(node))
+        .catch(() => null);
+      setCode(detected ?? (image ? "" : paperCode));
       show(node.toDataURL("image/jpeg", 0.9));
       cropFiles.current.clear();
       setRows([]);
@@ -188,6 +210,7 @@ export function Paper({
       const res = await send("photo", {
         child: child.id,
         kind: "photo",
+        paperCode: paperCode || undefined,
         image,
       });
       if ("jobId" in res) {
@@ -243,6 +266,7 @@ export function Paper({
         child: child.id,
         image: version ? undefined : image,
         rows,
+        paperCode: paperCode || undefined,
         publish,
       });
       if ("paperId" in result && typeof result.paperId === "string") {
@@ -279,6 +303,32 @@ export function Paper({
         <Camera />
         整页批改 · {child.name}
       </h2>
+      {!job && (!page || paperCode) && (
+        <div className="stack">
+          <label>
+            巩固卷卷号（选填）
+            <input
+              placeholder="ZY-XXXXXX"
+              value={paperCode}
+              disabled={busy || !!page}
+              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+            />
+          </label>
+          {link.data ? (
+            <p className="tip" role="status">
+              已关联巩固卷 {paperCode}，将按原卷标准答案核对
+            </p>
+          ) : (
+            paperCode && (
+              <p role="status">
+                {!validCode
+                  ? "请输入 ZY- 和 6 位卷号"
+                  : (link.error?.message ?? "正在核对卷号…")}
+              </p>
+            )
+          )}
+        </div>
+      )}
       {job && (
         <div className="stack" role="status">
           <p>
@@ -396,7 +446,11 @@ export function Paper({
               </select>
             </label>
             {!job && !rows.length && (
-              <button className="primary" disabled={busy || !ai} onClick={read}>
+              <button
+                className="primary"
+                disabled={busy || unverified || !ai}
+                onClick={read}
+              >
                 <Camera />
                 {busy
                   ? "正在逐题识读与核验…"
@@ -409,7 +463,12 @@ export function Paper({
               <>
                 <button
                   className="soft"
-                  disabled={!unit || busy || rows.every((r) => r.archived)}
+                  disabled={
+                    !!paperCode ||
+                    !unit ||
+                    busy ||
+                    rows.every((r) => r.archived)
+                  }
                   onClick={() =>
                     setRows(rows.map((r) => (r.archived ? r : { ...r, unit })))
                   }
@@ -464,6 +523,7 @@ export function Paper({
                       rows={2}
                       value={row.stem}
                       maxLength={300}
+                      disabled={!!paperCode && !!page}
                       onChange={(e) => change({ stem: e.target.value })}
                     />
                   </label>
@@ -481,6 +541,7 @@ export function Paper({
                       <input
                         value={row.answer}
                         maxLength={80}
+                        disabled={!!paperCode && !!page}
                         onChange={(e) => change({ answer: e.target.value })}
                       />
                     </label>
@@ -489,6 +550,7 @@ export function Paper({
                     本题课次
                     <select
                       value={row.unit}
+                      disabled={!!paperCode && !!page}
                       onChange={(e) => change({ unit: e.target.value })}
                     >
                       {options}
@@ -535,7 +597,7 @@ export function Paper({
           <div className="row">
             <button
               className="soft"
-              disabled={busy}
+              disabled={busy || unverified}
               onClick={() => save(false)}
             >
               <Save />
@@ -543,7 +605,7 @@ export function Paper({
             </button>
             <button
               className="primary"
-              disabled={busy || !accepted.length}
+              disabled={busy || unverified || !accepted.length}
               onClick={() => save(true)}
             >
               <Archive />

@@ -1,3 +1,4 @@
+import { weekly } from "./modules/weekly.ts";
 import { poemRoutes } from "./modules/poems.ts";
 import { sessions } from "./modules/sessions.ts";
 import { profiles } from "./modules/profiles.ts";
@@ -47,6 +48,7 @@ export function createApp(
     .route("/", tutor(ctx))
     .route("/", poemRoutes(ctx))
     .route("/", growth(ctx))
+    .route("/", weekly(ctx))
     .route("/", drills(ctx));
   return {
     app,

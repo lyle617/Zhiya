@@ -1,6 +1,20 @@
 import { useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { localDay, type Task, type Goal } from "./api";
+import {
+  Sparkles,
+  ListPlus,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import {
+  client,
+  uuid,
+  type Action,
+  type Profile,
+  localDay,
+  type Task,
+  type Goal,
+} from "./api";
 
 function weekOf(today: string, offset: number) {
   const date = new Date(today + "T00:00:00Z");
@@ -13,11 +27,15 @@ function weekOf(today: string, offset: number) {
 }
 
 export function Weekly({
+  child,
+  send,
   today,
   goals,
   tasks,
   receipt,
 }: {
+  child: Profile;
+  send: Action;
   today: string;
   goals: Goal[];
   tasks: Task[];
@@ -78,6 +96,13 @@ export function Weekly({
           </button>
         </div>
       </div>
+      <Summary
+        key={child.id + start}
+        cid={child.id}
+        start={start}
+        end={end}
+        send={send}
+      />
       {!records.length && <p className="muted">这一周暂无作答或订正记录。</p>}
       {subjects.map((subject) => {
         const all = records.filter((e) => e.subject === subject);
@@ -125,5 +150,104 @@ export function Weekly({
         );
       })}
     </section>
+  );
+}
+
+async function loadSummary(cid: string, start: string, end: string) {
+  const response = await client.children[":cid"]["weekly-summary"].$post({
+    param: { cid },
+    json: { start, end },
+  });
+  if (!response.ok) throw Error("周报生成失败，请稍后重试。");
+  return response.json();
+}
+function Summary({
+  cid,
+  start,
+  end,
+  send,
+}: {
+  cid: string;
+  start: string;
+  end: string;
+  send: Action;
+}) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof loadSummary>>>();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [sent, finish] = useState(false);
+  const [key] = useState(uuid);
+  async function run() {
+    if (busy || sent) return;
+    wait(true);
+    fail("");
+    try {
+      if (!data) setData(await loadSummary(cid, start, end));
+      else {
+        const items = data.draft.map(({ title, reason, ...item }) => item);
+        await send("plan", { child: cid, key, items });
+        finish(true);
+      }
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="stack">
+      {!data ? (
+        <button className="primary" disabled={busy} onClick={run}>
+          <Sparkles />
+          {busy ? "正在整理本周学情…" : "生成 30 秒学情总结"}
+        </button>
+      ) : (
+        <>
+          <div className="weekly-summary stack">
+            <div className="line">
+              <h3>本周小结</h3>
+              <small>{data.via === "ai" ? "AI 总结" : "本地总结"}</small>
+            </div>
+            <p>
+              <b>亮点　</b>
+              {data.highlights}
+            </p>
+            <p>
+              <b>诊断　</b>
+              {data.diagnosis}
+            </p>
+            <p className="muted">
+              粗心或审题失误 {data.stats.careless} 次 · 方法或概念待巩固{" "}
+              {data.stats.method} 次
+            </p>
+            <p>
+              <b>建议　</b>
+              {data.advice}
+            </p>
+          </div>
+          <h3>下周巩固草案</h3>
+          {data.draft.map((item) => (
+            <div className="line" key={item.unit}>
+              <div>
+                {item.title}
+                <p className="muted">{item.reason}</p>
+              </div>
+              <b>{item.count} 题</b>
+            </div>
+          ))}
+          {sent ? (
+            <p className="tip" role="status">
+              已下发到今日伴学清单
+            </p>
+          ) : (
+            <button className="primary" disabled={busy} onClick={run}>
+              <ListPlus />
+              {busy ? "正在下发…" : "一键加入今日伴学清单"}
+            </button>
+          )}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }

@@ -578,3 +578,61 @@ test("古诗分册、同音、示范、回执幂等、每日奖励与多孩隔�
     4,
   );
 });
+
+test("巩固卷重排复用卷号，跨孩和孩子会话无法访问，周报本地草案可派单", async (t) => {
+  const { db, request } = fixture(t);
+  const child = String(db.prepare("SELECT id FROM children").get()!.id);
+  const other = crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO children(id,name,grade,term,minutes,interests) VALUES(?, '另一位',1,'上',10,'')",
+  ).run(other);
+  const create = async () => {
+    const taskId = crypto.randomUUID();
+    db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)").run(
+      taskId,
+      child,
+      "2026-06-01",
+      "print",
+      "练习",
+      JSON.stringify([{ unit: "cnm_p039", stem: "3×4", answer: "12" }]),
+      "[]",
+      Date.now(),
+    );
+    return (
+      await request("generated-papers", { taskId, layoutMode: "large" })
+    ).json();
+  };
+  const first = await create();
+  assert.match(first.paperCode, /^ZY-[2-9A-HJ-NP-Z]{6}$/);
+  const second = await create();
+  assert.notEqual(second.paperCode, first.paperCode);
+  const body = { taskId: first.id, layoutMode: "compact" };
+  assert.deepEqual(await (await request("generated-papers", body)).json(), {
+    ...first,
+    layoutMode: "compact",
+  });
+  assert.equal(db.prepare("SELECT count(*) n FROM paper_items").get()?.n, 2);
+  const url = "generated-papers/" + first.paperCode + "?childId=";
+  assert.equal((await request(url + other)).status, 404);
+  assert.equal((await request(url + child)).status, 200);
+  const path = "children/" + child + "/weekly-summary";
+  const dates = { start: "2026-06-01", end: "2026-06-07" };
+  for (const end of ["2026-06-16", "2026-05-31", "2026-06-31"])
+    assert.equal((await request(path, { ...dates, end })).status, 400);
+  const summary = await (await request(path, dates)).json();
+  assert.equal(summary.via, "local");
+  assert.ok(summary.draft.length);
+  assert.ok(
+    (
+      await request("plan", {
+        child,
+        key: crypto.randomUUID(),
+        items: summary.draft,
+      })
+    ).ok,
+  );
+  await request("switch", { child, pin: "123456" });
+  assert.equal((await request("generated-papers", body)).status, 403);
+  assert.equal((await request(url + child)).status, 403);
+  assert.equal((await request(path, dates)).status, 403);
+});

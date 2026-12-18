@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { send as request } from "./api";
 import { useRef, useState } from "react";
 import {
   Camera,
@@ -396,6 +398,22 @@ export function Receipt({
 }) {
   const [preview, setPreview] = useState(task.kind === "print");
   const [compact, setCompact] = useState(false);
+  const layoutMode = compact ? "compact" : "large";
+  const code = useQuery({
+    queryKey: ["generated-paper", task.id, layoutMode],
+    queryFn: async () => {
+      const { renderQrSvg } = await import("./qr");
+      const { paperCode } = await request("generated-papers", {
+        taskId: task.id,
+        layoutMode,
+      });
+      return { paperCode, svg: renderQrSvg("ZHIYA:" + paperCode) };
+    },
+    enabled: preview,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
   return (
     <div className="stack">
       <div className="line screen">
@@ -410,9 +428,13 @@ export function Receipt({
             </button>
           ))}
         </div>
-        <button className="primary" onClick={() => window.print()}>
+        <button
+          className="primary"
+          disabled={preview && (!code.data || code.isFetching || code.isError)}
+          onClick={() => (preview ? window.print() : setPreview(true))}
+        >
           <Printer />
-          打印题目
+          {preview ? "打印题目" : "打印预览"}
         </button>
       </div>
       {preview && (
@@ -420,6 +442,7 @@ export function Receipt({
           {["护眼大字留白版", "紧凑标准版"].map((label, i) => (
             <button
               key={label}
+              disabled={code.isFetching}
               aria-pressed={compact === !!i}
               onClick={() => setCompact(!!i)}
             >
@@ -428,15 +451,38 @@ export function Receipt({
           ))}
         </div>
       )}
+      {preview && code.error && (
+        <p role="alert">
+          {code.error.message}
+          <button onClick={() => void code.refetch()}>重试</button>
+        </p>
+      )}
       <div className="board preview print-stage" hidden={!preview}>
         <section className={"a4-sheet " + (compact ? "compact" : "large")}>
-          <h2>
-            {task.title} · {task.kind === "dictation" ? "听写练习" : "巩固练习"}
-          </h2>
-          <p className="line">
-            <span>姓名　{name}</span>
-            <span>日期　{today}</span>
-          </p>
+          <div className="paper-heading">
+            <div>
+              <h2>
+                {task.title} ·{" "}
+                {task.kind === "dictation" ? "听写练习" : "巩固练习"}
+              </h2>
+              <p className="line">
+                <span>姓名　{name}</span>
+                <span>日期　{today}</span>
+              </p>
+            </div>
+            {code.data && (
+              <div className="paper-code">
+                <span
+                  aria-label="巩固卷二维码"
+                  role="img"
+                  dangerouslySetInnerHTML={{
+                    __html: code.data.svg,
+                  }}
+                />
+                卷号 {code.data.paperCode}
+              </div>
+            )}
+          </div>
           {task.items.map((item, i) => (
             <div className="print-row" key={i}>
               <p>

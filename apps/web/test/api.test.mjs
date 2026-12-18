@@ -1,3 +1,4 @@
+import { renderQrSvg, decodeQrFromCanvas } from "../src/qr.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { encodeAsrWav } from "@zhiya/shared";
@@ -36,4 +37,29 @@ test("语音 WAV 使用单声道 16kHz PCM16 小端序，限制采样峰值", ()
     Array.from({ length: 5 }, (_, i) => bytes.readInt16LE(44 + i * 2)),
     [-32768, -16384, 0, 16384, 32767],
   );
+});
+
+test("卷号 SVG 栅格化后扫码，忽略非知芽二维码", () => {
+  function scan(text) {
+    const svg = renderQrSvg(text);
+    const scale = 6;
+    const width = Number(svg.match(/viewBox="0 0 (\d+)/)[1]) * scale;
+    const data = new Uint8ClampedArray(width * width * 4).fill(255);
+    for (const [, col, row] of svg.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+      for (let y = 0; y < scale; y++)
+        for (let x = 0; x < scale; x++) {
+          const offset =
+            ((Number(row) * scale + y) * width + Number(col) * scale + x) * 4;
+          data.fill(0, offset, offset + 3);
+        }
+    }
+    return decodeQrFromCanvas({
+      width,
+      height: width,
+      getContext: () => ({ getImageData: () => ({ data }) }),
+    });
+  }
+  assert.equal(scan("ZHIYA:ZY-23ABCD"), "ZY-23ABCD");
+  assert.equal(scan("ZY-23ABCD"), null);
+  assert.equal(scan("ZHIYA:ZY-OOABCD"), null);
 });

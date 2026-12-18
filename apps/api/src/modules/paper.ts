@@ -1,3 +1,11 @@
+import {
+  codeSchema,
+  generatePaper,
+  findPaper,
+  requirePaper,
+  linkedCode,
+  gradePaper,
+} from "../generated-paper.ts";
 import { enqueueReflection } from "./profiles.ts";
 import { enqueuePaper } from "../workers/job-runner.ts";
 import { Hono } from "hono";
@@ -25,8 +33,39 @@ export function paper({
   provider,
   authorize,
   getTask,
+  transaction,
 }: Services) {
   return new Hono<Env>()
+    .post(
+      "/api/generated-papers",
+      zValidator(
+        "json",
+        z.object({
+          taskId: z.string().uuid(),
+          layoutMode: z.enum(["large", "compact"]),
+        }),
+      ),
+      (c) => {
+        const { taskId, layoutMode } = c.req.valid("json");
+        const task = getTask(taskId);
+        if (!task) return c.json({ error: "未找到任务" }, 404);
+        return c.json(transaction(() => generatePaper(db, task, layoutMode)));
+      },
+    )
+    .get(
+      "/api/generated-papers/:code",
+      zValidator("query", z.object({ childId: z.string().uuid() })),
+      (c) => {
+        const paper = findPaper(
+          db,
+          c.req.valid("query").childId,
+          c.req.param("code"),
+        );
+        if (!paper) return c.json({ error: "未找到当前孩子的巩固卷" }, 404);
+        const { items, ...summary } = paper;
+        return c.json({ ...summary, count: items.length });
+      },
+    )
     .get("/api/uploads/:childId/:file", (c) => {
       const { childId, file } = c.req.param();
       const active = c.get("child");
@@ -91,6 +130,7 @@ export function paper({
               box: String(r.box_2d_json),
               file: basename(String(r.crop_image_path)),
             })),
+          paperCode: linkedCode(db, child, id),
           rows: JSON.parse(String(page.body)),
           version: Number(page.version),
         });
@@ -113,6 +153,14 @@ export function paper({
         (!saved && (version !== 0 || !image))
       )
         return c.json({ error: "这一页有新进度，请从学情重新打开。" }, 409);
+      const linked = linkedCode(db, child, id);
+      if (linked && data.paperCode && linked !== data.paperCode)
+        throw new InputError("卷号与原记录不一致。");
+      const code = linked ?? data.paperCode;
+      const paper = code ? requirePaper(db, child, code) : undefined;
+      if (paper && new Set(rows.map((r) => r.number)).size !== rows.length)
+        throw new InputError("请核对重复的题号。");
+      const correct = new Set<string>();
       const prior: PaperLine[] = saved ? JSON.parse(String(saved.body)) : [];
       if (rows.length < prior.length)
         throw new InputError("请保留原题，或标记忽略。");
@@ -124,8 +172,17 @@ export function paper({
           continue;
         }
         r.archived = false;
+        if (paper) {
+          const q = paper.items.find((item) => item.number === r.number);
+          if (!q) throw new InputError("原卷中没有第 " + r.number + " 题。");
+          r.stem = q.stem;
+          r.answer = q.answer;
+          r.unit = q.unit;
+          r.reason = "已对齐原卷标准答案";
+        }
         if (!publish || r.status !== "accept") continue;
         if (
+          !paper &&
           !units.some(
             (u: any) =>
               u.id === r.unit &&
@@ -135,6 +192,7 @@ export function paper({
         )
           throw new InputError("请为第 " + r.number + " 题选择本册课次。");
         accepted.push(paperAttempt(r, now, data.crops?.[i] ?? undefined));
+        if (accepted.at(-1)!.attempt.correct) correct.add(r.number);
         r.archived = true;
       }
       const digest = image ? fingerprint(image) : null;
@@ -171,6 +229,13 @@ export function paper({
         db.prepare(
           "INSERT OR IGNORE INTO media_jobs(id,family_id,child_id,job_type,status,paper_id,source_image_path) VALUES(?,'local',?,'homework_grade','done',?,?)",
         ).run(id, child, id, original.image);
+        if (paper) {
+          db.prepare(
+            "UPDATE media_jobs SET result_summary_json=json_set(coalesce(result_summary_json,'{}'),'$.paperCode',?) WHERE child_id=? AND paper_id=?",
+          ).run(paper.paperCode, child, id);
+          if (publish && accepted.length)
+            gradePaper(db, child, paper, correct, now);
+        }
         const saveLine =
           db.prepare(`INSERT INTO grading_items(id,job_id,item_index,box_2d_json,crop_image_path,question_text,student_answer_raw,expected_answer,ai_verdict,parent_override,mapped_node_id)
         VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question_text=excluded.question_text,student_answer_raw=excluded.student_answer_raw,expected_answer=excluded.expected_answer,parent_override=excluded.parent_override,mapped_node_id=excluded.mapped_node_id,crop_image_path=coalesce(excluded.crop_image_path,crop_image_path)`);
@@ -237,6 +302,7 @@ export function paper({
         z.object({
           child: z.string().uuid(),
           kind: z.enum(["photo", "essay"]),
+          paperCode: codeSchema.optional(),
           image: z.string().max(6000000),
         }),
       ),
@@ -251,7 +317,15 @@ export function paper({
         )
           throw new InputError("请先配置 AI 服务并选择孩子。");
         if (input.kind === "photo") {
-          return c.json(enqueuePaper(db, uploads, input.child, input.image));
+          return c.json(
+            enqueuePaper(
+              db,
+              uploads,
+              input.child,
+              input.image,
+              input.paperCode,
+            ),
+          );
         }
         const draft = await reviewPhoto(
           provider,

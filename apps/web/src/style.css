@@ -2129,9 +2129,46 @@
       transition: none;
     }
   }
+  .paper-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  .paper-code {
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    color: #000;
+  }
+  .paper-code svg {
+    display: block;
+    width: 96px;
+    height: 96px;
+    margin: auto;
+  }
+  .weekly-summary {
+    border-left: 3px solid var(--sage);
+    padding-left: 16px;
+    overflow-wrap: anywhere;
+  }
 }
 
 @media print {
+  .paper-heading {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+  .paper-code svg {
+    width: 26mm;
+    height: 26mm;
+  }
+  .paper-code {
+    font-size: 10pt;
+    print-color-adjust: exact;
+  }
   @page {
     size: A4;
     margin: 12mm;

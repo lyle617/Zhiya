@@ -241,7 +241,23 @@ export async function search(
     "SELECT * FROM kb_chunks c WHERE " + where + " AND rowid=?",
   );
   const threshold = readMeta(db).embedding_model === LOCAL_MODEL ? 0.1 : 0.38;
-  return rrf([ids, ranked.filter((r) => r.score > threshold).map((r) => r.id)])
+  // 较长的剧本会被高频的短题干挤出全文候选，保留标题直接命中的讲法。
+  const methods =
+    !child && term.length >= 2
+      ? db
+          .prepare(
+            "SELECT c.rowid FROM kb_chunks c WHERE " +
+              where +
+              " AND c.kb_track='pedagogy_playbook' AND instr(c.title,?)>0 ORDER BY length(c.title),c.rowid LIMIT 40",
+          )
+          .all(...params, term)
+          .map((r) => Number(r.rowid))
+      : [];
+  return rrf([
+    ids,
+    ranked.filter((r) => r.score > threshold).map((r) => r.id),
+    methods,
+  ])
     .map(([id, score]) => {
       const r = find.get(...params, id);
       if (!r) return undefined;

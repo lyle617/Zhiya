@@ -1,0 +1,432 @@
+[
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "10以内分与合",
+    "expectedIds": [
+      "play:math-1"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "10以内加法",
+    "expectedIds": [
+      "play:math-2"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "10以内减法",
+    "expectedIds": [
+      "play:math-3"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "连加连减",
+    "expectedIds": [
+      "play:math-4"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "凑十法",
+    "expectedIds": [
+      "play:math-5"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "破十法",
+    "expectedIds": [
+      "play:math-6"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "平十法",
+    "expectedIds": [
+      "play:math-7"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "想加算减",
+    "expectedIds": [
+      "play:math-8"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "数的组成与数位",
+    "expectedIds": [
+      "play:math-9"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "两位数加减一位数",
+    "expectedIds": [
+      "play:math-10"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "笔算进位加法",
+    "expectedIds": [
+      "play:math-11"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "笔算退位减法",
+    "expectedIds": [
+      "play:math-12"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "人民币换算",
+    "expectedIds": [
+      "play:math-13"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "认识钟表",
+    "expectedIds": [
+      "play:math-14"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "厘米与米",
+    "expectedIds": [
+      "play:math-15"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "相同加数连加",
+    "expectedIds": [
+      "play:math-16"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "2–6乘法口诀",
+    "expectedIds": [
+      "play:math-17"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "7–9乘法口诀",
+    "expectedIds": [
+      "play:math-18"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "平均分",
+    "expectedIds": [
+      "play:math-19"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "表内除法",
+    "expectedIds": [
+      "play:math-20"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "有余数的除法",
+    "expectedIds": [
+      "play:math-21"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "一共、还剩与比多少",
+    "expectedIds": [
+      "play:math-22"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "单韵母",
+    "expectedIds": [
+      "play:cn-1"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "复韵母",
+    "expectedIds": [
+      "play:cn-2"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "平翘舌",
+    "expectedIds": [
+      "play:cn-3"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "前后鼻音",
+    "expectedIds": [
+      "play:cn-4"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "鼻边音",
+    "expectedIds": [
+      "play:cn-5"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "整体认读音节",
+    "expectedIds": [
+      "play:cn-6"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "标调口诀",
+    "expectedIds": [
+      "play:cn-7"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "晴睛清情请",
+    "expectedIds": [
+      "play:cn-8"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "形近字笔画",
+    "expectedIds": [
+      "play:cn-9"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "同音字",
+    "expectedIds": [
+      "play:cn-10"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "偏旁部首",
+    "expectedIds": [
+      "play:cn-11"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "笔顺基础",
+    "expectedIds": [
+      "play:cn-12"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "咏鹅",
+    "expectedIds": [
+      "play:cn-13"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "静夜思",
+    "expectedIds": [
+      "play:cn-14"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "登鹳雀楼",
+    "expectedIds": [
+      "play:cn-15"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 2,
+    "query": "看图写话",
+    "expectedIds": [
+      "play:cn-18"
+    ]
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "彩豆凑十",
+    "expectedIds": [
+      "private-38"
+    ],
+    "fixture": {
+      "track": "personal_memory",
+      "content": "用彩豆凑十说清先分再合"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "纸条分米",
+    "expectedIds": [
+      "private-39"
+    ],
+    "fixture": {
+      "track": "personal_memory",
+      "content": "用纸条分米估测桌长"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "校本时刻表",
+    "expectedIds": [
+      "private-40"
+    ],
+    "fixture": {
+      "track": "school_private",
+      "content": "校本时刻表按五分数读钟"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "图书角借阅",
+    "expectedIds": [
+      "private-41"
+    ],
+    "fixture": {
+      "track": "school_private",
+      "content": "图书角借阅问题画图找还剩"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "柳树春风",
+    "expectedIds": [
+      "private-42"
+    ],
+    "fixture": {
+      "track": "textbook_override",
+      "content": "柳树春风细雨"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "荷叶水珠",
+    "expectedIds": [
+      "private-43"
+    ],
+    "fixture": {
+      "track": "textbook_override",
+      "content": "荷叶水珠蜻蜓"
+    }
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "彩豆凑十",
+    "negative": "crossChild",
+    "forbiddenIds": [
+      "private-38"
+    ]
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "校本时刻表",
+    "negative": "crossChild",
+    "forbiddenIds": [
+      "private-40"
+    ]
+  },
+  {
+    "track": "B",
+    "grade": 2,
+    "query": "柳树春风",
+    "negative": "crossChild",
+    "forbiddenIds": [
+      "private-42"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "厘米与米",
+    "negative": "crossGrade",
+    "forbiddenIds": [
+      "play:math-15"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "7–9乘法口诀",
+    "negative": "crossGrade",
+    "forbiddenIds": [
+      "play:math-18"
+    ]
+  },
+  {
+    "track": "A",
+    "grade": 1,
+    "query": "有余数的除法",
+    "negative": "crossGrade",
+    "forbiddenIds": [
+      "play:math-21"
+    ]
+  }
+]
