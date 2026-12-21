@@ -1,6 +1,7 @@
 import {mathPractice,phonics,reading} from './supplement.mjs'
 import {calibrateBooks,orderCourses} from './textbooks.mjs'
 import fs from 'node:fs'
+import gradeOne from './grade-one-math.json' with {type:'json'}
 import {arithmetic} from '../packages/math-sandbox/src/index.ts'
 import {DatabaseSync} from 'node:sqlite'
 import {dataRoot,fingerprint} from './resources.mjs'
@@ -195,6 +196,29 @@ for(const [id,passage,...questions] of reading){
   for(const [question,answer,other] of questions){
     makeChoice(unit,passage+question,answer,[other],'阅读理解','读一读「'+passage+'」，找出与问题对应的词语。答案是「'+answer+'」。')
   }
+}
+const firstGrade=units.filter(u=>u.subject==='数学'&&u.grade===1&&!u.extension)
+if(firstGrade.length!==50||Object.keys(gradeOne).length!==firstGrade.length)
+  throw Error('一年级数学需覆盖全部 50 个同步目标')
+const used=new Set(units.flatMap(u=>u.items.map(q=>q.key)))
+for(const unit of firstGrade){
+  const group=gradeOne[unit.id]
+  if(group?.title!==unit.title||!group.refs.length||group.items.length<30)
+    throw Error('母题或课次来源不完整：'+unit.title)
+  const skills=new Set()
+  const patterns=new Set()
+  for(const q of group.items){
+    const skill=q.skill.trim()
+    const pattern=fingerprint(q.stem.replace(/[0-9０-９]+/g,'#'))
+    const key=fingerprint(q.stem)
+    if(!skill||skills.has(skill)||patterns.has(pattern)||used.has(key))
+      throw Error('母题重复或缺少考法：'+unit.title+' '+skill)
+    skills.add(skill)
+    patterns.add(pattern)
+    used.add(key)
+    add(unit,{...q,type:q.options?'选择':'填空',source:'知芽母题 · '+unit.title})
+  }
+  unit.practiceRefs=group.refs
 }
 for(const unit of units){
   if(!unit.extension&&unit.items.length<6)throw Error('本课不足六题：'+unit.title)

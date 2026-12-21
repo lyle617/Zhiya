@@ -1,5 +1,6 @@
 import fs from 'node:fs'
-import {bank,dataRoot} from './bank.mjs'
+import {readPack,dataRoot} from './resources.mjs'
+const bank=readPack()
 const lines=['# 一、二年级练习覆盖','','按教材目标统计。相同题面跨目标出现会分别计入条目，括号内为去重题干数。','']
 for(const subject of ['数学','语文']){
   const units=bank.units.filter(u=>u.subject===subject)
