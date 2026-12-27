@@ -18,7 +18,6 @@ export function family({
   scope,
   lock,
   provider,
-  setting,
   canShowExample,
   lastGuide,
 }: Services) {
@@ -113,7 +112,6 @@ export function family({
       return c.json({
         locked: false as const,
         role: role ? ("child" as const) : ("parent" as const),
-        hasPin: !!setting(),
         ai: provider.available("variant_gen"),
         features: {
           vision: provider.available("vision_grade"),

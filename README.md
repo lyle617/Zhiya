@@ -9,10 +9,13 @@ pnpm install --frozen-lockfile
 pnpm run init
 pnpm workbench:build
 pnpm workbench:test
-pnpm workbench
+node tools/issue-accounts.mjs ~/.zhiya-login
+ZHIYA_ACCOUNTS_FILE="$HOME/.zhiya-login/accounts.json" pnpm workbench
 ```
 
-在家长页编辑孩子昵称、年级和册次，选择任务后下发。第一次进入孩子端请设置六位家长密码。使用独立浏览器打开另一个家长会话时，需要输入同一密码。家庭资料、任务与回执在数据目录的 `family.sqlite`，适用于本机单家庭。家长照片草稿保存核对后的文字。照片仅在主动请求 AI 识读时发送给已配置的服务。试卷手动擦除在浏览器本地完成。
+首次配置时在可信管理机生成家长 `pxc` 和学生 `lyy` 的独立密码，分别保存在私有目录的同名 `.txt` 文件。服务器只需加载含加盐哈希的 `accounts.json`，默认路径为数据目录下的 `accounts.json`。未配置时登录关闭。单孩家庭首次启动自动绑定学生档案，多孩家庭在生成命令末尾指定学生档案 UUID。轮换时使用新目录生成两份凭据，更新服务端配置后重启，已有会话随之失效。
+
+在家长页编辑孩子昵称、年级和册次，选择任务后下发。家庭资料、任务与回执在数据目录的 `family.db`，适用于本机单家庭。家长照片草稿保存核对后的文字。照片仅在主动请求 AI 识读时发送给已配置的服务。试卷手动擦除在浏览器本地完成。
 
 应用结构采用 pnpm workspace。Web 端为 React 19、Vite 8、Tailwind CSS 4、Zustand 和 TanStack Query。Hono 与 Zod 负责接口和输入校验，家庭记录由 Node SQLite 存储，Drizzle 用于档案查询。课程由版本化题包提供，离线构建使用独立内容库。应用清单和服务工作线程缓存静态资源。语音朗读依赖浏览器。
 

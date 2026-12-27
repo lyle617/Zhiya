@@ -24,3 +24,7 @@ dist/
 
 .embedding-cache.json*
 evals/last-report.json
+
+accounts.json
+pxc.txt
+lyy.txt

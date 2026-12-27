@@ -1,3 +1,4 @@
+import { testAccounts, testParent } from "./test-accounts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./workbench.ts";
@@ -85,7 +86,7 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
   assert.equal(parent.tasks.length, 2);
   assert.equal(parent.growth[0].pending, 1);
   assert.deepEqual(parent.growth[0].days, []);
-  await post("switch", { child, pin: "321987" });
+  await post("switch", { child });
   assert.equal((await post("paper", { id, child })).status, 403);
   assert.equal((await post("archive", next)).status, 403);
   assert.deepEqual((await state()).papers, []);
@@ -123,7 +124,7 @@ test("朗读只接受当前题与已给提示，合成失败允许设备回退",
   const task = (await state()).tasks[0];
   const input = { task: task.id, index: 0, kind: "read" };
   assert.equal((await post("speech", input)).status, 403);
-  await post("switch", { child, pin: "321987" });
+  await post("switch", { child });
   assert.equal((await post("speech", { ...input, index: 1 })).status, 403);
   assert.equal((await post("speech", { ...input, text: "test" })).status, 400);
   assert.equal((await post("speech", { ...input, kind: "hint" })).status, 404);
@@ -138,9 +139,10 @@ test("朗读只接受当前题与已给提示，合成失败允许设备回退",
 });
 
 function family(speech: Parameters<typeof createApp>[2] = null) {
-  const { app, close } = createApp(":memory:", null, speech);
+  const { app, close } = createApp(":memory:", null, speech, testAccounts);
   let cookie = "";
-  const post = async (path: string, data: unknown) => {
+  const post = async (path: string, data: unknown): Promise<Response> => {
+    if (!cookie && path !== "login") await post("login", testParent);
     const resp = await app.request("http://localhost/api/" + path, {
       method: data === undefined ? "GET" : "POST",
       headers: { cookie, "content-type": "application/json", "X-Zhiya": "1" },
@@ -164,10 +166,7 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
     };
     assert.equal((await post("plan", req)).status, 200);
     assert.equal((await post("plan", req)).status, 200);
-    assert.equal(
-      (await post("switch", { child: id, pin: "321987" })).status,
-      200,
-    );
+    assert.equal((await post("switch", { child: id })).status, 200);
     assert.equal((await post("plan", req)).status, 403);
     const current = await (await post("state", {})).json();
     assert.equal(current.tasks.length, 1);
@@ -212,8 +211,11 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
       (await (await post("self", { kind: "challenge" })).json()).id,
       own.id,
     );
-    assert.equal((await post("unlock", { pin: "000000" })).status, 403);
-    assert.equal((await post("unlock", { pin: "321987" })).status, 200);
+    assert.equal(
+      (await post("login", { ...testParent, password: "wrong" })).status,
+      403,
+    );
+    assert.equal((await post("login", testParent)).status, 200);
     const latest = await (await post("state", {})).json();
     assert.equal(
       latest.tasks.find((t: { id: string }) => t.id === task.id).progress
@@ -250,7 +252,7 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
     ).json()
   ).id;
   const unit = "cnm_p039";
-  const pin = "321987";
+
   await post("plan", {
     key: crypto.randomUUID(),
     child,
@@ -259,7 +261,7 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
   const task = (await state()).tasks[0];
   const fix = { task: task.id, index: 0, value: task.items[0].answer };
   assert.equal((await post("correct", fix)).status, 403);
-  await post("switch", { child, pin });
+  await post("switch", { child });
   const wrong = {
     ...fix,
     value: task.items[0].options?.find((s: string) => s !== fix.value) ?? "999",
@@ -273,11 +275,11 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
   assert.equal((await post("correct", { ...fix, index: 1 })).status, 409);
   assert.equal((await (await post("correct", wrong)).json()).correct, false);
   assert.equal((await state()).growth[0].pending, 1);
-  await post("unlock", { pin });
+  await post("login", testParent);
   await post("switch", { child: sibling });
   assert.deepEqual((await state()).growth, []);
   assert.equal((await post("correct", fix)).status, 403);
-  await post("unlock", { pin });
+  await post("login", testParent);
   await post("switch", { child });
   for (const index of [1, 2])
     await post("answer", {
@@ -308,7 +310,7 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
   assert.ok(
     !task.items.some((q: { stem: string }) => q.stem === fresh.items[0].stem),
   );
-  await post("unlock", { pin });
+  await post("login", testParent);
   const value = (await state()).tasks[0].items[0].answer;
   await post("switch", { child });
   await post("answer", { task: id, index: 0, value });
@@ -342,7 +344,7 @@ test("互动派单和听写在孩子端隐藏答案，订正通过后解锁", as
     (t: { kind: string }) => t.kind === "interactive_drill",
   );
   const item = task.items[0];
-  await post("switch", { child, pin: "543210" });
+  await post("switch", { child });
   const dictation = (await state()).tasks.find(
     (t: { kind: string }) => t.kind === "dictation",
   );

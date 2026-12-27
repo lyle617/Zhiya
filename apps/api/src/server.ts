@@ -1,7 +1,8 @@
+import { loadAccounts } from "./middleware/accounts.ts";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { fileURLToPath } from "node:url";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { mkdirSync } from "node:fs";
 import { createApp } from "./workbench.ts";
 import { configuredProvider } from "./provider.ts";
@@ -17,6 +18,9 @@ const { app, close } = createApp(
   familyFile(directory),
   configuredProvider(),
   configuredSpeech(),
+  loadAccounts(
+    process.env.ZHIYA_ACCOUNTS_FILE || join(directory, "accounts.json"),
+  ),
 );
 const root = relative(
   process.cwd(),

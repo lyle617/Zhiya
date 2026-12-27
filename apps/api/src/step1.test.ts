@@ -1,3 +1,4 @@
+import { testAccounts, testParent } from "./test-accounts.ts";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,7 +17,7 @@ function fixture(t: TestContext, seed?: (db: DatabaseSync) => void) {
       legacy.close();
     }
   }
-  const { app, close } = createApp(file, null);
+  const { app, close } = createApp(file, null, null, testAccounts);
   const db = new DatabaseSync(file);
   t.after(() => {
     close();
@@ -29,7 +30,9 @@ function fixture(t: TestContext, seed?: (db: DatabaseSync) => void) {
     data?: unknown,
     host = "192.168.1.12:3217",
     origin = "http://" + host,
-  ) {
+  ): Promise<Response> {
+    if (!cookie && path !== "login")
+      await request("login", testParent, host, origin);
     const res = await app.request("http://" + host + "/api/" + path, {
       method: data === undefined ? "GET" : "POST",
       headers: {
@@ -53,11 +56,11 @@ test("局域网与域名同源访问、Cookie、白名单、缺失档案立即�
     else process.env.ZHIYA_ALLOWED_HOSTS = original;
   });
   const { request, db, app } = fixture(t);
-  const resp = await request("state", {});
+  const resp = await request("login", testParent);
   assert.equal(resp.status, 200);
   assert.match(resp.headers.get("set-cookie")!, /HttpOnly/i);
   assert.match(resp.headers.get("set-cookie")!, /SameSite=Strict/i);
-  const data = await resp.json();
+  const data = await (await request("state", {})).json();
   assert.equal(data.courses, undefined);
   assert.equal(data.growth, undefined);
   assert.equal((await request("state", {}, "school.lan")).status, 200);
@@ -70,7 +73,7 @@ test("局域网与域名同源访问、Cookie、白名单、缺失档案立即�
       .status,
     403,
   );
-  await request("switch", { child: data.childId, pin: "123456" });
+  await request("switch", { child: data.childId });
   db.prepare("DELETE FROM children WHERE id=?").run(data.childId);
   assert.deepEqual(await (await request("state", {})).json(), { locked: true });
   process.env.ZHIYA_ALLOWED_HOSTS = "school.lan,localhost";
@@ -112,7 +115,7 @@ test("升级旧家庭库，原卷落盘、路径鉴权、版本保留", async (t
     });
     assert.equal(res.status, 200);
   }
-  await request("switch", { child, pin: "654321" });
+  await request("switch", { child });
   assert.equal((await request(path)).status, 403);
 });
 test("六年级、多孩隔离、互动判分、重复请求和三态 FSRS", async (t) => {
@@ -136,7 +139,7 @@ test("六年级、多孩隔离、互动判分、重复请求和三态 FSRS", asy
     selected.children.find((x: { id: string }) => x.id === child).track,
     "中高龄轨",
   );
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   assert.equal((await request("history?childId=" + first.childId)).status, 403);
   assert.equal((await (await request("plugins")).json()).plugins.length, 3);
   const type = "math.calc_choice";
@@ -173,7 +176,7 @@ test("六年级、多孩隔离、互动判分、重复请求和三态 FSRS", asy
       Date.parse(String(db.prepare("SELECT due FROM fsrs_cards").get()?.due)) +
       1;
     await request("state", {});
-    await request("unlock", { pin: "123456" });
+    await request("login", testParent);
     await request("switch", { child });
     const due = await (await request("due")).json();
     assert.equal(due.items.length, 1);
@@ -203,7 +206,7 @@ test("语文闯关优先使用本课校准词表，高年级无教材也可选�
     words: ["森林"],
   });
   assert.equal(calibrated.status, 200);
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   const type = "cn.word_to_pinyin";
   const round = await (
     await request("drills/generate", { type, unit, seed: 0 })
@@ -212,7 +215,7 @@ test("语文闯关优先使用本课校准词表，高年级无教材也可选�
   assert.equal(round.answer, undefined);
   assert.ok(round.options.includes("sēn lín"));
   for (const grade of [3, 4, 5, 6]) {
-    await request("unlock", { pin: "123456" });
+    await request("login", testParent);
     const kid = await (
       await request("profile", {
         name: "小乐",
@@ -245,7 +248,7 @@ test("批量配对题干答案去重、错题重试与跨孩子隔离", async (t
       })
     ).json()
   ).id;
-  await request("switch", { child: childId, pin: "123456" });
+  await request("switch", { child: childId });
   const batch = { type: "math.calc_choice", seed: 5, count: 6 };
   for (const count of [2, 7])
     assert.equal(
@@ -295,7 +298,7 @@ test("批量配对题干答案去重、错题重试与跨孩子隔离", async (t
     db.prepare("SELECT count(*) n FROM fsrs_review_logs").get()?.n,
     2,
   );
-  await request("unlock", { pin: "123456" });
+  await request("login", testParent);
   await request("switch", { child: other });
   assert.equal((await request("drills/submit", submit)).status, 404);
   assert.equal(
@@ -333,7 +336,7 @@ test("三类派单兴趣推荐、断点恢复、乱序完成与重复提交只�
     assert.equal((await request("plan", plan)).status, 200);
   const { tasks } = await (await request("state?childId=" + child, {})).json();
   assert.equal(tasks.length, 3);
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   for (const task of tasks) {
     assert.equal(
       task.gameMode,
@@ -410,8 +413,8 @@ for (const first of ["未作答", "答错", "答对"] as const) {
     });
     assert.equal(plan.status, 200);
     const [task] = (await state()).tasks;
-    const pin = "123456";
-    await request("switch", { child, pin });
+
+    await request("switch", { child });
     const { items } = await (
       await request("drills/batch", {
         taskId: task.id,
@@ -428,7 +431,7 @@ for (const first of ["未作答", "答错", "答对"] as const) {
       });
       assert.equal((await submitted.json()).correct, first === "答对");
     }
-    await request("unlock", { pin });
+    await request("login", testParent);
     const parent = await state();
     assert.equal(parent.role, "parent");
     const [receipt] = parent.tasks;
@@ -487,7 +490,7 @@ test("孩子仅可读取本人的 JPEG 原卷切片，任务保留文件名", as
   });
   assert.equal(archive.status, 200);
   const original = String(db.prepare("SELECT image FROM papers").get()?.image);
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   const [task] = (await (await request("state", {})).json()).tasks;
   assert.equal(task.items[0].cropFile, file);
   assert.equal(
@@ -521,7 +524,7 @@ test("古诗分册、同音、示范、回执幂等、每日奖励与多孩隔�
   const list = async (path = "poems") =>
     (await (await request(path)).json()).poems;
   assert.equal((await list("poems?childId=" + other)).length, 6);
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   assert.equal((await request("poems?childId=" + other)).status, 403);
   const poems = await list();
   assert.equal(poems.length, 18);
@@ -552,7 +555,7 @@ test("古诗分册、同音、示范、回执幂等、每日奖励与多孩隔�
   assert.equal((await submit(id)).starsEarned, 2);
   assert.equal((await submit(crypto.randomUUID())).starsEarned, 0);
   assert.equal((await list())[0].bestAccuracy, 1);
-  await request("unlock", { pin: "123456" });
+  await request("login", testParent);
   assert.equal(
     (await (await request("history?childId=" + child)).json()).recitations
       .length,
@@ -565,7 +568,7 @@ test("古诗分册、同音、示范、回执幂等、每日奖励与多孩隔�
   );
   time += 86400001;
   await request("state", {});
-  await request("unlock", { pin: "123456" });
+  await request("login", testParent);
   await request("switch", { child });
   assert.equal((await submit(crypto.randomUUID())).starsEarned, 1);
   assert.equal(
@@ -631,7 +634,7 @@ test("巩固卷重排复用卷号，跨孩和孩子会话无法访问，周报�
       })
     ).ok,
   );
-  await request("switch", { child, pin: "123456" });
+  await request("switch", { child });
   assert.equal((await request("generated-papers", body)).status, 403);
   assert.equal((await request(url + child)).status, 403);
   assert.equal((await request(path, dates)).status, 403);

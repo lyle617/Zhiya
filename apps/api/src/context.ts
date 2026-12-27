@@ -67,7 +67,6 @@ export function createContext(
     ...store,
     native,
     authorize: security.authorize,
-    setting: security.setting,
     lock: security.lock,
     lastGuide,
     canShowExample,

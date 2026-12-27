@@ -413,15 +413,57 @@
     width: max-content;
     max-width: 92%;
   }
-  .pin {
-    max-width: 400px;
-    margin: 10vh auto;
+  .auth-page {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: 24px 16px;
   }
-  .dialog .pin {
+  .account-login {
+    width: min(100%, 390px);
+    min-width: 0;
+    padding: clamp(20px, 5vw, 32px);
+    gap: 20px;
+  }
+  .account-login h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--sage);
+    font-size: 23px;
+  }
+  .account-login h1 svg {
+    width: 32px;
+    height: 32px;
+  }
+  .account-login input {
+    width: 100%;
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .account-login .primary {
+    min-height: 52px;
+  }
+  .login-password {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) 48px;
+    margin-top: 6px;
+  }
+  .login-password input {
+    grid-area: 1 / 1 / 2 / 3;
+    padding-right: 50px;
+  }
+  .login-password button {
+    grid-area: 1 / 2;
+    z-index: 1;
+    background: transparent;
+    color: var(--muted);
     padding: 0;
-    border: 0;
-    box-shadow: none;
-    margin: 0;
+  }
+  .auth-actions.row {
+    flex-wrap: nowrap;
+    gap: 6px;
   }
   .paper-grid {
     display: grid;

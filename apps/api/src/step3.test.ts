@@ -1,3 +1,4 @@
+import { testAccounts, testParent } from "./test-accounts.ts";
 import { reconcile } from "./paper.ts";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -150,6 +151,8 @@ function setup(t: TestContext, base?: string, verifier?: string) {
             OPENAI_VERIFIER_MODEL: verifier,
           }
         : null,
+      null,
+      testAccounts,
     );
   let instance = start();
   const db = new DatabaseSync(file);
@@ -165,7 +168,8 @@ function setup(t: TestContext, base?: string, verifier?: string) {
     path: string,
     data?: unknown,
     method = data ? "POST" : "GET",
-  ) {
+  ): Promise<Response> {
+    if (!cookie && path !== "login") await req("login", testParent);
     const r = await instance.app.request("http://localhost/api/" + path, {
       method,
       headers: { cookie, "X-Zhiya": "1", "Content-Type": "application/json" },
@@ -209,7 +213,7 @@ test("Pi Agent SSE 打断写入可见片段、释放并追问、断点重入", a
     items: [{ unit: "cnm_p039", kind: "sync", count: 3, mode: "bank" }],
   });
   const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
-  await req("switch", { child, pin: "234567" });
+  await req("switch", { child });
   const { sid } = await (
     await req("tutor/sessions", { task, index: 0 })
   ).json();
@@ -461,7 +465,7 @@ test("第三次受阻才示范，反复请求只派发一份新巩固题", async
     ],
   });
   const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
-  await req("switch", { child, pin: "234567" });
+  await req("switch", { child });
   const { sid } = await (
     await req("tutor/sessions", { task, index: 0 })
   ).json();
@@ -653,7 +657,7 @@ test("按科编译画像与订正顿悟沉淀", async (t) => {
   });
   const [task] = (await (await req("state", {})).json()).tasks;
   const item = task.items[0];
-  await req("switch", { child, pin: "234567" });
+  await req("switch", { child });
   const ref = { task: task.id, index: 0 };
   await req("answer", {
     ...ref,
@@ -784,7 +788,7 @@ test("一年级课次 cnm_p010 通过剧本第二个映射注入真实提示词"
   });
   assert.equal(plan.status, 200);
   const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
-  await req("switch", { child, pin: "123456" });
+  await req("switch", { child });
   const { sid } = await (
     await req("tutor/sessions", { task, index: 0 })
   ).json();
@@ -935,7 +939,7 @@ test("家长仅能删除当前孩子的校本段落，清理正文、全文和�
     }
   }
   assert.equal((await remove()).status, 404);
-  await req("switch", { child, pin: "123456" });
+  await req("switch", { child });
   assert.equal(
     (await req(path + "/" + remainingId, undefined, "DELETE")).status,
     403,
@@ -999,7 +1003,7 @@ for (const fallback of [false, true]) {
         items: [{ unit: "cnm_p039", kind: "sync", count: 3, mode: "bank" }],
       });
       const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
-      await req("switch", { child, pin: "123456" });
+      await req("switch", { child });
       const { sid } = await (
         await req("tutor/sessions", { task, index: 0 })
       ).json();
@@ -1074,7 +1078,7 @@ test(
       items: [{ unit: "cnm_p039", kind: "sync", count: 3, mode: "bank" }],
     });
     const task = String(db.prepare("SELECT id FROM tasks").get()?.id);
-    await req("switch", { child, pin: "123456" });
+    await req("switch", { child });
     const { sid } = await (
       await req("tutor/sessions", { task, index: 0 })
     ).json();
@@ -1152,7 +1156,7 @@ test("ASR 加密配置、静音探测、孩子上传中文语音与额度", asyn
   assert.equal(wav.toString("ascii", 0, 4), "RIFF");
   assert.equal(wav.readUInt32LE(24), 16000);
   await req("admin/telemetry", { calls: 2, tokens: 0 }, "PUT");
-  await req("switch", { child, pin: "123456" });
+  await req("switch", { child });
   assert.equal((await (await req("state", {})).json()).features.asr, true);
   const audio = {
     audio: "data:audio/webm;codecs=opus;base64,YQ==",

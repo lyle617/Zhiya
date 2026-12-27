@@ -108,7 +108,6 @@ export type State = {
     words: number;
     types: string[];
   }[];
-  hasPin: boolean;
   ai: boolean;
   features: { vision: boolean; essay: boolean; tutor: boolean; asr: boolean };
   pack: string;
@@ -177,9 +176,10 @@ export async function fetchState(
   selected: string,
   full: boolean,
 ): Promise<State> {
-  const r = await client.state.$post({
+  let r = await client.state.$post({
     query: selected ? { childId: selected } : {},
   });
+  if (r.status === 403 && selected) r = await client.state.$post({ query: {} });
   if (!r.ok) throw Error("读取家庭资料失败");
   const state = await r.json();
   if (state.locked) return state as State;

@@ -1,3 +1,4 @@
+import type { Accounts } from "./middleware/accounts.ts";
 import { weekly } from "./modules/weekly.ts";
 import { poemRoutes } from "./modules/poems.ts";
 import { sessions } from "./modules/sessions.ts";
@@ -21,10 +22,11 @@ export function createApp(
   filename: string,
   env: Env | null,
   speech: Speech | null = null,
+  accounts: Accounts | null = null,
 ) {
   const store = database(filename);
   const provider = createRouter(store.db, env ?? {});
-  const security = auth(store.db);
+  const security = auth(store.db, accounts);
   const ctx = createContext(
     store,
     security,

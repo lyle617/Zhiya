@@ -14,7 +14,10 @@ import {
   Plus,
   X,
   Sprout,
-  LockKeyhole,
+  LogIn,
+  LogOut,
+  Eye,
+  EyeOff,
   ChartNoAxesCombined,
   ChevronRight,
   Check,
@@ -42,72 +45,82 @@ import { Growth, Mistakes, isCurrent } from "./growth";
 import { Weekly } from "./weekly";
 import "./style.css";
 
-function Pin({
-  first = false,
-  confirm,
-}: {
-  first?: boolean;
-  confirm: (pin: string) => Promise<void>;
-}) {
-  const [pin, setPin] = useState("");
-  const [again, setAgain] = useState("");
-  const [error, setError] = useState("");
-  return (
-    <form
-      className="sheet stack pin"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (first && pin !== again) {
-          setError("两次输入不同，请重新核对。");
-          return;
-        }
-        try {
-          await confirm(pin);
-        } catch (e) {
-          setError((e as Error).message);
-        }
-      }}
-    >
-      <h2>
-        <LockKeyhole />
-        {first ? "设置家长密码" : "家长入口"}
-      </h2>
-      <p className="muted">
-        {first
-          ? "请记住六位密码，返回家长端时需要输入。"
-          : "输入六位家长密码。"}
-      </p>
-      <input
-        type="password"
-        aria-label="家长密码"
-        inputMode="numeric"
-        pattern="[0-9]{6}"
-        required
-        maxLength={6}
-        value={pin}
-        onChange={(e) => setPin(e.target.value)}
-      />
-      {first && (
-        <input
-          type="password"
-          aria-label="确认密码"
-          placeholder="再输入一次"
-          inputMode="numeric"
-          required
-          maxLength={6}
-          value={again}
-          onChange={(e) => setAgain(e.target.value)}
-        />
-      )}
-      {error && <p role="alert">{error}</p>}
-      <button className="primary">{first ? "确认并进入孩子端" : "解锁"}</button>
-    </form>
-  );
+function resetWorkspace() {
+  sessionStorage.removeItem("child");
+  localStorage.setItem("zhiya-auth-change", String(Date.now()));
+  location.replace("/");
 }
-function clearRoleCache() {
-  cache.removeQueries({ type: "inactive", queryKey: ["family"] });
-  cache.removeQueries({ queryKey: ["receipts"] });
-  cache.removeQueries({ queryKey: ["catalog"] });
+function Login() {
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [visible, show] = useState(false);
+  return (
+    <main className="auth-page">
+      <form
+        className="sheet stack account-login"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          const form = new FormData(e.currentTarget);
+          wait(true);
+          fail("");
+          try {
+            await send("login", {
+              username: String(form.get("username")),
+              password: String(form.get("password")),
+            });
+            resetWorkspace();
+          } catch (e) {
+            fail((e as Error).message);
+            wait(false);
+          }
+        }}
+      >
+        <h1>
+          <Sprout />
+          知芽家庭伴学
+        </h1>
+        <label>
+          账号
+          <input
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            maxLength={64}
+          />
+        </label>
+        <div>
+          <label htmlFor="password">密码</label>
+          <div className="login-password">
+            <input
+              id="password"
+              type={visible ? "text" : "password"}
+              name="password"
+              autoComplete="current-password"
+              required
+              maxLength={128}
+            />
+            <button
+              type="button"
+              title={visible ? "隐藏密码" : "显示密码"}
+              aria-label={visible ? "隐藏密码" : "显示密码"}
+              aria-pressed={visible}
+              onClick={() => show(!visible)}
+            >
+              {visible ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy} className="primary">
+          <LogIn />
+          {busy ? "正在登录…" : "登录"}
+        </button>
+      </form>
+    </main>
+  );
 }
 function App() {
   const selected = useView((v) => v.profile);
@@ -124,29 +137,26 @@ function App() {
     queryFn: () => fetchState(selected, full),
     refetchInterval: 8000,
   });
-  const { navigate } = useView();
-  async function unlock(pin: string) {
-    await send("unlock", { pin });
-    clearRoleCache();
-    navigate("home");
-    await cache.invalidateQueries({ queryKey: ["family"] });
-  }
+  useEffect(() => {
+    function refresh(e: StorageEvent) {
+      if (e.key === "zhiya-auth-change") {
+        sessionStorage.removeItem("child");
+        location.replace("/");
+      }
+    }
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
   if (!data)
     return (
       <p className="loading">
         {isError ? "连接中断，请重新打开。" : "正在打开知芽…"}
       </p>
     );
-  if (data.locked) return <Pin confirm={unlock} />;
-  return <Workspace key={data.role} state={data} unlock={unlock} />;
+  if (data.locked) return <Login />;
+  return <Workspace key={data.role} state={data} />;
 }
-function Workspace({
-  state,
-  unlock,
-}: {
-  state: State;
-  unlock: (p: string) => Promise<void>;
-}) {
+function Workspace({ state }: { state: State }) {
   const { page, profile, navigate, select } = useView();
   const child =
     state.children.find((p) => p.id === profile) || state.children[0];
@@ -212,7 +222,6 @@ function Workspace({
   }, []);
   async function action<K extends Endpoint>(path: K, body: Body<K>) {
     const r = await send(path, body);
-    if (path === "switch") clearRoleCache();
     if (path === "profile")
       await cache.invalidateQueries({ queryKey: ["profile"] });
     if (path !== "diagnose" && path !== "photo")
@@ -228,9 +237,11 @@ function Workspace({
   function fail(e: Error) {
     setMessage(e.message);
   }
-  async function switchRole(pin?: string) {
-    await action("switch", { child: child.id, pin });
-    navigate("home");
+  async function leaveAccount(preview = false) {
+    if (isChild) await suspendActive().catch(() => {});
+    if (preview) await send("switch", { child: child.id });
+    else await send("logout", {});
+    resetWorkspace();
   }
   const [type, id, position] = modal.split(":");
   const task = tasks.find((t) => t.id === id);
@@ -253,8 +264,7 @@ function Workspace({
     (q, i) => q.unit === id && needsCorrection(wrongTask.progress[i]),
   );
   let dialog: ReactNode = null;
-  if (type === "unlock") dialog = <Pin confirm={unlock} />;
-  if (type === "switch") dialog = <Pin first confirm={switchRole} />;
+
   if (["edit", "new"].includes(type))
     dialog = (
       <Settings
@@ -391,22 +401,26 @@ function Workspace({
               ))}
             </nav>
           )}
-          {isChild ? (
-            <button className="soft" onClick={() => open("unlock")}>
-              <LockKeyhole />
-              家长入口
-            </button>
-          ) : (
+          <div className="row auth-actions">
+            {!isChild && (
+              <button
+                className="soft"
+                onClick={() => leaveAccount(true).catch(fail)}
+              >
+                <Smile />
+                孩子端
+              </button>
+            )}
             <button
               className="soft"
-              onClick={() =>
-                state.hasPin ? switchRole().catch(fail) : open("switch")
-              }
+              title="退出登录"
+              aria-label="退出登录"
+              onClick={() => leaveAccount().catch(fail)}
             >
-              <Smile />
-              孩子端
+              <LogOut />
+              {isChild && "退出"}
             </button>
-          )}
+          </div>
         </div>
       </header>
       <div className={"shell body " + (isChild ? "child-zone" : "parent-zone")}>
