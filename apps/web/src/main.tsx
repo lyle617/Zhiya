@@ -1,4 +1,6 @@
+import "./style.css";
 import { Poems } from "./poems";
+import { Guide, GuideContext, replayGuides } from "./guide";
 import { Knowledge } from "./knowledge";
 import { Ops } from "./ops";
 import { suspendActive } from "./coach";
@@ -22,6 +24,8 @@ import {
   ChevronRight,
   Check,
   ShieldCheck,
+  Pencil,
+  CircleHelp,
 } from "lucide-react";
 import {
   useView,
@@ -43,19 +47,25 @@ import { Drills } from "./drills";
 import { ChildHome, Study, Chinese } from "./child";
 import { Growth, Mistakes, isCurrent } from "./growth";
 import { Weekly } from "./weekly";
-import "./style.css";
 
 function resetWorkspace() {
   sessionStorage.removeItem("child");
+  sessionStorage.removeItem("view-scope");
   localStorage.setItem("zhiya-auth-change", String(Date.now()));
   location.replace("/");
 }
-function Login() {
+function Login({
+  parent = false,
+  beforeLogin,
+}: {
+  parent?: boolean;
+  beforeLogin?: () => Promise<void>;
+}) {
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [visible, show] = useState(false);
   return (
-    <main className="auth-page">
+    <div className={parent ? "return-login" : "auth-page"}>
       <form
         className="sheet stack account-login"
         onSubmit={async (e) => {
@@ -65,6 +75,7 @@ function Login() {
           wait(true);
           fail("");
           try {
+            await beforeLogin?.();
             await send("login", {
               username: String(form.get("username")),
               password: String(form.get("password")),
@@ -78,12 +89,14 @@ function Login() {
       >
         <h1>
           <Sprout />
-          知芽家庭伴学
+          {parent ? "返回家长端" : "知芽家庭伴学"}
         </h1>
         <label>
           账号
           <input
             name="username"
+            readOnly={parent}
+            defaultValue={parent ? "pxc" : ""}
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
@@ -116,10 +129,10 @@ function Login() {
         {error && <p role="alert">{error}</p>}
         <button disabled={busy} className="primary">
           <LogIn />
-          {busy ? "正在登录…" : "登录"}
+          {busy ? "正在登录…" : parent ? "验证并返回" : "登录"}
         </button>
       </form>
-    </main>
+    </div>
   );
 }
 function App() {
@@ -128,11 +141,12 @@ function App() {
     (v) =>
       v.page === "growth" ||
       v.page === "mistake" ||
+      v.page.startsWith("task:") ||
       v.page.startsWith("correct:") ||
       v.page.startsWith("receipt:") ||
       v.page === "profile",
   );
-  const { data, isError } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ["family", selected, full],
     queryFn: () => fetchState(selected, full),
     refetchInterval: 8000,
@@ -141,6 +155,7 @@ function App() {
     function refresh(e: StorageEvent) {
       if (e.key === "zhiya-auth-change") {
         sessionStorage.removeItem("child");
+        sessionStorage.removeItem("view-scope");
         location.replace("/");
       }
     }
@@ -150,11 +165,22 @@ function App() {
   if (!data)
     return (
       <p className="loading">
-        {isError ? "连接中断，请重新打开。" : "正在打开知芽…"}
+        {isError ? (
+          <>
+            连接中断。
+            <button className="soft" onClick={() => void refetch()}>
+              重新连接
+            </button>
+          </>
+        ) : (
+          "正在打开知芽…"
+        )}
       </p>
     );
   if (data.locked) return <Login />;
-  return <Workspace key={data.role} state={data} />;
+  return (
+    <Workspace key={data.role + data.children[0].id + selected} state={data} />
+  );
 }
 function Workspace({ state }: { state: State }) {
   const { page, profile, navigate, select } = useView();
@@ -169,6 +195,13 @@ function Workspace({ state }: { state: State }) {
       .catch(fail);
   }
   const isChild = state.role === "child";
+  const [sent, setSent] = useState(0);
+  const [switching, setSwitching] = useState(false);
+  const [skipped, skip] = useState(
+    () => sessionStorage.getItem("skip-profile-" + child.id) === "yes",
+  );
+  const firstProfile =
+    !isChild && state.needsConfirmation && !skipped && page === "home";
   const [modal, setModal] = useState("");
   const [screen, taskId, seq, chain] = page.split(":");
   const spaces: Record<string, string> = {
@@ -177,7 +210,11 @@ function Workspace({ state }: { state: State }) {
     essay: "作文精批",
     receipt: "练习回执",
   };
-  const back = page.endsWith(":growth") ? "growth" : "home";
+  const back = page.endsWith(":growth")
+    ? "growth"
+    : page.endsWith(":library")
+      ? "library"
+      : "home";
   function open(target: string) {
     const [destination, ref] = target.split(":");
     if (spaces[destination])
@@ -214,14 +251,26 @@ function Workspace({ state }: { state: State }) {
     }
   }, [message]);
   useEffect(() => {
+    function dismiss() {
+      setModal("");
+    }
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape") open("");
     }
+    window.addEventListener("popstate", dismiss);
     window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("popstate", dismiss);
+      window.removeEventListener("keydown", escape);
+    };
   }, []);
   async function action<K extends Endpoint>(path: K, body: Body<K>) {
     const r = await send(path, body);
+    if (path === "plan") {
+      const plan = body as Body<"plan">;
+      if (plan.items.every((item) => item.kind !== "print"))
+        setSent(plan.items.length);
+    }
     if (path === "profile")
       await cache.invalidateQueries({ queryKey: ["profile"] });
     if (path !== "diagnose" && path !== "photo")
@@ -265,6 +314,42 @@ function Workspace({ state }: { state: State }) {
   );
   let dialog: ReactNode = null;
 
+  if (type === "handoff" && !isChild)
+    dialog = (
+      <section className="stack">
+        <h2>把设备交给{child.name}？</h2>
+        <p>切换后会锁定家长设置，返回家长端需要重新验证密码。</p>
+        <button
+          className="primary"
+          disabled={switching}
+          onClick={async () => {
+            setSwitching(true);
+            try {
+              await leaveAccount(true);
+            } catch (e) {
+              fail(e as Error);
+              setSwitching(false);
+            }
+          }}
+        >
+          <Smile />
+          切换到孩子端
+        </button>
+        <button className="soft" disabled={switching} onClick={() => open("")}>
+          留在家长端
+        </button>
+      </section>
+    );
+  if (type === "return" && isChild)
+    dialog = (
+      <Login
+        parent
+        beforeLogin={async () => {
+          await suspendActive();
+        }}
+      />
+    );
+
   if (["edit", "new"].includes(type))
     dialog = (
       <Settings
@@ -283,6 +368,10 @@ function Workspace({ state }: { state: State }) {
   if (["sync", "print", "retry", "follow"].includes(type))
     dialog = (
       <LessonForm
+        onPrinted={(id) => {
+          open("");
+          navigate("receipt:" + id + ":" + back);
+        }}
         state={state}
         child={child}
         send={action}
@@ -303,6 +392,7 @@ function Workspace({ state }: { state: State }) {
     workspace = (
       <Paper
         key={page}
+        initialCode={seq?.startsWith("ZY-") ? seq : undefined}
         page={taskId || undefined}
         courses={arrange(state, child)}
         child={child}
@@ -325,6 +415,8 @@ function Workspace({ state }: { state: State }) {
   if (screen === "receipt" && receipt)
     workspace = (
       <Receipt
+        key={receipt.id}
+        upload={(code) => navigate("photo::" + code + ":" + back)}
         name={child.name}
         today={state.today}
         task={receipt}
@@ -347,7 +439,10 @@ function Workspace({ state }: { state: State }) {
 
   const studying =
     (screen === "task" || screen === "correct") && isChild
-      ? tasks.find((t) => t.id === taskId)
+      ? tasks.find(
+          (t) =>
+            t.id === taskId && (screen === "correct" || t.kind !== "print"),
+        )
       : null;
   const nav = [
     ["home", "首页", House],
@@ -356,14 +451,19 @@ function Workspace({ state }: { state: State }) {
     ["profile", "画像", UserRound],
   ] as const;
   return (
-    <>
+    <GuideContext.Provider
+      value={{ role: state.role, hidePlan: firstProfile || sent > 0 }}
+    >
       <header>
         <div className="shell line">
           <button className="brand" onClick={() => navigate("home")}>
             <Sprout />
             知芽
           </button>
-          {isChild ? (
+          {isChild &&
+          (studying ||
+            screen === "drill" ||
+            screen === "poems") ? null : isChild ? (
             <nav>
               <button
                 aria-current={page === "home"}
@@ -403,12 +503,15 @@ function Workspace({ state }: { state: State }) {
           )}
           <div className="row auth-actions">
             {!isChild && (
-              <button
-                className="soft"
-                onClick={() => leaveAccount(true).catch(fail)}
-              >
+              <button className="soft" onClick={() => open("handoff")}>
                 <Smile />
                 孩子端
+              </button>
+            )}
+            {isChild && (
+              <button className="soft" onClick={() => open("return")}>
+                <UserRound />
+                家长端
               </button>
             )}
             <button
@@ -429,11 +532,16 @@ function Workspace({ state }: { state: State }) {
             {state.children.map((p) => (
               <button
                 key={p.id}
-                onClick={() => select(p.id)}
+                onClick={() =>
+                  p.id === child.id ? open("edit") : select(p.id)
+                }
                 aria-pressed={child.id === p.id}
               >
                 <span>{p.name.slice(0, 1)}</span>
                 {p.name} · {gradeName(p)}
+                {p.id === child.id && (
+                  <Pencil size={15} aria-label="编辑档案" />
+                )}
               </button>
             ))}
             <button
@@ -444,6 +552,37 @@ function Workspace({ state }: { state: State }) {
               <Plus />
             </button>
           </div>
+        )}
+        {firstProfile && !sent && (
+          <section className="profile-confirm stack">
+            <h2>先确认孩子的学习档案</h2>
+            <p>
+              {child.name} · {gradeName(child)} · 人教版语文、数学
+            </p>
+            <div className="row">
+              <button className="primary" onClick={() => open("edit")}>
+                <Pencil />
+                核对并保存档案
+              </button>
+              <button
+                className="link"
+                onClick={() => {
+                  sessionStorage.setItem("skip-profile-" + child.id, "yes");
+                  skip(true);
+                }}
+              >
+                稍后再说
+              </button>
+            </div>
+          </section>
+        )}
+        {!isChild && sent > 0 && page === "home" && (
+          <Guide child={child.id} step="sent" onClose={() => setSent(0)}>
+            已发送 {sent} 项练习。孩子可用学生账号打开「今日清单」。
+            <button className="link" onClick={() => open("handoff")}>
+              把这台设备交给{child.name}
+            </button>
+          </Guide>
         )}
         {isChild ? (
           screen === "poems" ? (
@@ -457,11 +596,13 @@ function Workspace({ state }: { state: State }) {
             <Drills
               key={page}
               type={taskId}
+              initialMode={chain}
               task={seq ? tasks.find((t) => t.id === seq) : undefined}
               exit={() => navigate("home")}
             />
           ) : studying ? (
             <Study
+              earlyReader={child.grade <= 2}
               tutor={state.features.tutor}
               cloudAsr={state.features.asr}
               key={page}
@@ -508,7 +649,6 @@ function Workspace({ state }: { state: State }) {
             </section>
           ) : (
             <ChildHome
-              correctCount={state.correctCount}
               child={child}
               tasks={tasks}
               today={state.today}
@@ -543,7 +683,11 @@ function Workspace({ state }: { state: State }) {
             <div className="crumbs screen row">
               <button className="link" onClick={() => navigate(back)}>
                 <ArrowLeft size={18} />
-                {back === "growth" ? "返回学情" : "返回首页"}
+                {back === "growth"
+                  ? "返回学情"
+                  : back === "library"
+                    ? "返回知识库"
+                    : "返回首页"}
               </button>
               <ChevronRight size={16} />
               <b>{spaces[screen]}</b>
@@ -699,6 +843,22 @@ function Workspace({ state }: { state: State }) {
               ))}
           </section>
         )}
+        {page === "home" && (
+          <button
+            className="link replay-guide"
+            onClick={() => {
+              replayGuides(child.id, state.role);
+              setSent(0);
+              skip(false);
+              window.scrollTo(0, 0);
+              sessionStorage.removeItem("skip-profile-" + child.id);
+              setMessage("已开启使用提示");
+            }}
+          >
+            <CircleHelp size={18} />
+            重新查看使用提示
+          </button>
+        )}
       </div>
       {isChild && ["dictation", "challenge"].includes(type) && (
         <div className="scrim">
@@ -769,7 +929,7 @@ function Workspace({ state }: { state: State }) {
           {message}
         </div>
       )}
-    </>
+    </GuideContext.Provider>
   );
 }
 if ("serviceWorker" in navigator && import.meta.env.PROD) {

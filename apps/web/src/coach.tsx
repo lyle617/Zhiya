@@ -209,7 +209,7 @@ export function Coach({
             }
           }}
         >
-          ✋ 打断并追问
+          {busy ? "先停一下" : "打字问"}
         </button>
       </div>
       <div className="conversation" ref={log} role="log" aria-label="本题对话">
@@ -229,11 +229,7 @@ export function Coach({
         onClick={() => (voice.listening ? voice.stop() : voice.start())}
       >
         {voice.listening ? <Square /> : <Mic />}
-        {voice.listening
-          ? "结束说话"
-          : voice.busy
-            ? "正在处理…"
-            : "点击开始说话"}
+        {voice.listening ? "说好了" : voice.busy ? "正在处理…" : "问小芽"}
       </button>
       {voice.unavailableReason && (
         <p className="muted" role="status">

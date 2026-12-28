@@ -3,6 +3,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { encodeAsrWav } from "@zhiya/shared";
 import { uuid, firstLesson, lessonLabel } from "../src/api.ts";
+import { spokenAnswer } from "../src/spoken-answer.ts";
+
+test("口答只转换完整的数学数字，保留词语和单位", () => {
+  assert.equal(spokenAnswer("答案是十二。", true), "12");
+  assert.equal(spokenAnswer("二十", true), "20");
+  assert.equal(spokenAnswer("两", true), "2");
+  assert.equal(spokenAnswer("三十六", true), "36");
+  assert.equal(spokenAnswer("十月。", false), "十月");
+  assert.equal(spokenAnswer("五厘米", true), "五厘米");
+});
 
 test("一上默认从识字第一课开始，入学教育保留原顺序", () => {
   const intro = {

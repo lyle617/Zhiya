@@ -176,7 +176,9 @@ function Summary({
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [sent, finish] = useState(false);
-  const [key] = useState(uuid);
+  const [key, changeKey] = useState(uuid);
+  const [excluded, exclude] = useState<number[]>([]);
+  const selected = data?.draft.filter((_, i) => !excluded.includes(i)) ?? [];
   async function run() {
     if (busy || sent) return;
     wait(true);
@@ -184,7 +186,7 @@ function Summary({
     try {
       if (!data) setData(await loadSummary(cid, start, end));
       else {
-        const items = data.draft.map(({ title, reason, ...item }) => item);
+        const items = selected.map(({ title, reason, ...item }) => item);
         await send("plan", { child: cid, key, items });
         finish(true);
       }
@@ -225,24 +227,44 @@ function Summary({
               {data.advice}
             </p>
           </div>
-          <h3>下周巩固草案</h3>
-          {data.draft.map((item) => (
-            <div className="line" key={item.unit}>
+          <h3>今日巩固建议</h3>
+          {!data.draft.length && <p>暂时没有需要巩固的内容。</p>}
+          {data.draft.map((item, i) => (
+            <label className="pick" key={item.unit + i}>
+              <input
+                type="checkbox"
+                checked={!excluded.includes(i)}
+                disabled={busy || sent}
+                onChange={(e) => {
+                  exclude(
+                    e.target.checked
+                      ? excluded.filter((index) => index !== i)
+                      : [...excluded, i],
+                  );
+                  changeKey(uuid());
+                }}
+              />
               <div>
                 {item.title}
                 <p className="muted">{item.reason}</p>
               </div>
               <b>{item.count} 题</b>
-            </div>
+            </label>
           ))}
           {sent ? (
             <p className="tip" role="status">
-              已下发到今日伴学清单
+              已发送 {selected.length} 项到今日伴学清单
             </p>
           ) : (
-            <button className="primary" disabled={busy} onClick={run}>
+            <button
+              className="primary"
+              disabled={busy || !selected.length}
+              onClick={run}
+            >
               <ListPlus />
-              {busy ? "正在下发…" : "一键加入今日伴学清单"}
+              {busy
+                ? "正在发送…"
+                : "发送到今日清单 · " + selected.length + " 项"}
             </button>
           )}
         </>

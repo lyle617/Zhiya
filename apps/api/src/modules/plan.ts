@@ -19,12 +19,18 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
     .post("/api/plan", zValidator("json", plan), async (c) => {
       const data = c.req.valid("json");
       const request = JSON.stringify(data);
-      const existing = () =>
-        db.prepare("SELECT request FROM plans WHERE id=?").get(data.key);
-      if (existing())
-        return existing()?.request === request
-          ? c.json({ ok: true })
-          : c.json({ error: "清单已变化" }, 409);
+      function replay() {
+        const saved = db
+          .prepare("SELECT request,task_ids FROM plans WHERE id=?")
+          .get(data.key);
+        if (!saved) return;
+        if (saved.request !== request)
+          return c.json({ error: "清单已变化" }, 409);
+        const taskIds: string[] = JSON.parse(String(saved.task_ids));
+        return c.json({ ok: true, taskIds });
+      }
+      const previous = replay();
+      if (previous) return previous;
       const getProfile = () =>
         db.prepare("SELECT * FROM children WHERE id=?").get(data.child) as
           Child | undefined;
@@ -45,11 +51,15 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           const plugin = registry.get(type)!;
           const gameMode =
             item.gameMode ??
-            (p.interests?.includes("恐龙")
-              ? "dino_bridge"
-              : p.interests?.includes("乐高")
-                ? "lego_tower"
-                : "dino_bridge");
+            (p.interests?.includes("太空")
+              ? "space_launch"
+              : p.interests?.includes("钓鱼")
+                ? "fishing"
+                : p.interests?.includes("恐龙")
+                  ? "dino_bridge"
+                  : p.interests?.includes("乐高")
+                    ? "lego_tower"
+                    : "dino_bridge");
           const lesson = courses.find(
             (u) =>
               u.id === item.unit &&
@@ -130,13 +140,17 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
       authorize(c.get("token"), null);
       if (JSON.stringify(getProfile()) !== JSON.stringify(p))
         throw new InputError("档案已变化，请重新安排。");
-      if (existing())
-        return existing()?.request === request
-          ? c.json({ ok: true })
-          : c.json({ error: "清单已变化" }, 409);
+      const taskIds = ready.map((task) => task.id);
       db.exec("BEGIN IMMEDIATE");
       try {
-        db.prepare("INSERT INTO plans VALUES(?,?)").run(data.key, request);
+        const concurrent = replay();
+        if (concurrent) {
+          db.exec("ROLLBACK");
+          return concurrent;
+        }
+        db.prepare(
+          "INSERT INTO plans(id, request, task_ids) VALUES(?,?,?)",
+        ).run(data.key, request, JSON.stringify(taskIds));
         const save = db.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)");
         const now = Date.now();
         for (const task of ready)
@@ -155,7 +169,7 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
         db.exec("ROLLBACK");
         throw e;
       }
-      return c.json({ ok: true });
+      return c.json({ ok: true, taskIds });
     })
     .post(
       "/api/self",
@@ -277,7 +291,9 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           dateKey(),
           kind,
           unit.title,
-          JSON.stringify(items),
+          JSON.stringify(
+            items.map((item: object) => ({ ...item, self: true })),
+          ),
           "[]",
           Date.now(),
         );
@@ -293,13 +309,25 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
             `DELETE FROM tasks
             WHERE id=? AND progress='[]'
               AND NOT EXISTS (
+                SELECT 1 FROM generated_papers p
+                WHERE p.id=tasks.id AND p.status IN ('partial','graded')
+              )
+              AND NOT EXISTS (
                 SELECT 1 FROM drill_games g, json_each(g.cards_json) card
                 WHERE g.task_id=tasks.id AND g.child_id=tasks.child
                   AND json_extract(card.value, '$.first') IS NOT NULL
               )`,
           )
           .run(c.req.valid("json").task);
-        if (!result.changes) throw new InputError("孩子已经开始，请刷新查看。");
+        if (!result.changes) {
+          const archived = db
+            .prepare(
+              "SELECT 1 FROM generated_papers WHERE id=? AND status IN ('partial','graded')",
+            )
+            .get(c.req.valid("json").task);
+          if (archived) throw new InputError("纸卷已有归档记录，无法撤回。");
+          throw new InputError("孩子已经开始，请刷新查看。");
+        }
         return c.json({ ok: true });
       },
     );

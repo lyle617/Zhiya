@@ -61,6 +61,8 @@ function asData(blob: Blob) {
     reader.readAsDataURL(blob);
   });
 }
+let cancelPrevious: (() => void) | undefined;
+
 export function useVoiceInput({
   cloudAsr,
   hint,
@@ -84,7 +86,12 @@ export function useVoiceInput({
       ? "此设备暂不支持语音输入，可用打字或点选。"
       : "";
   useEffect(() => {
+    function pause() {
+      if (document.hidden) cancel();
+    }
+    document.addEventListener("visibilitychange", pause);
     return () => {
+      document.removeEventListener("visibilitychange", pause);
       const current = run.current;
       run.current = null;
       current?.cancel();
@@ -97,10 +104,14 @@ export function useVoiceInput({
     const current = run.current;
     run.current = null;
     current?.cancel();
+    fail("");
     set("idle");
   }
   async function start() {
     if (run.current || unavailableReason) return;
+    cancelPrevious?.();
+    cancelPrevious = cancel;
+    window.speechSynthesis?.cancel();
     fail("");
     set("starting");
     let timer: number | undefined;
@@ -108,6 +119,7 @@ export function useVoiceInput({
     const controller = new AbortController();
     const session = {
       cancel: () => {
+        if (cancelPrevious === cancel) cancelPrevious = undefined;
         clearTimeout(timer);
         controller.abort();
         release();
@@ -118,6 +130,7 @@ export function useVoiceInput({
     const active = () => run.current === session;
     function finish(text?: string) {
       if (!active()) return;
+      if (cancelPrevious === cancel) cancelPrevious = undefined;
       clearTimeout(timer);
       run.current = null;
       release();

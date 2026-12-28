@@ -22,6 +22,9 @@ export function family({
   lastGuide,
 }: Services) {
   function present(snapshots: TaskRow[], role: string | null) {
+    const paperStatus = db.prepare(
+      "SELECT status FROM generated_papers WHERE id=? AND child_id=?",
+    );
     const gameProgress = db.prepare(
       `SELECT count(json_extract(card.value, '$.first')) AS attempts,
               count(*) FILTER (WHERE json_extract(card.value, '$.first.correct')
@@ -41,6 +44,11 @@ export function family({
         child: t.child,
         day: t.day,
         kind: t.kind,
+        self: items[0]?.self === true,
+        paperStatus:
+          t.kind === "print"
+            ? paperStatus.get(t.id, t.child)?.status
+            : undefined,
         pluginType: items[0]?.pluginType,
         gameMode: items[0]?.gameMode,
         solvedCount: game
@@ -121,6 +129,7 @@ export function family({
         },
         children,
         childId,
+        needsConfirmation: !role && !!current.needsConfirmation,
         today,
         pack: bank.kind,
         tasks: present(snapshots, role),
@@ -171,26 +180,27 @@ export function family({
           return c.json({ error: "无权访问此档案" }, 403);
         const recent = c.req.valid("query").view === "recent";
         const snapshots = scope(childId).tasks();
-        const papers =
-          role || recent
-            ? []
-            : db
-                .prepare(
-                  "SELECT id,child,body,created FROM papers WHERE child=? ORDER BY created DESC",
-                )
-                .all(childId)
-                .map((p) => {
-                  const lines: PaperLine[] = JSON.parse(String(p.body));
-                  return {
-                    id: String(p.id),
-                    child: childId,
-                    created: Number(p.created),
-                    total: lines.length,
-                    pending: lines.filter(
-                      (r) => !r.archived && r.status !== "ignore",
-                    ).length,
-                  };
-                });
+        const papers = role
+          ? []
+          : db
+              .prepare(
+                `SELECT id,child,body,created FROM papers WHERE child=?
+                  ${recent ? "AND EXISTS (SELECT 1 FROM json_each(papers.body) WHERE NOT json_extract(value,'$.archived') AND json_extract(value,'$.status') <> 'ignore')" : ""}
+                  ORDER BY created DESC`,
+              )
+              .all(childId)
+              .map((p) => {
+                const lines: PaperLine[] = JSON.parse(String(p.body));
+                return {
+                  id: String(p.id),
+                  child: childId,
+                  created: Number(p.created),
+                  total: lines.length,
+                  pending: lines.filter(
+                    (r) => !r.archived && r.status !== "ignore",
+                  ).length,
+                };
+              });
         const reviews =
           role || recent
             ? []
@@ -243,7 +253,7 @@ export function family({
       const id = p.id || randomUUID();
       const existing = db.prepare("SELECT * FROM children WHERE id=?").get(id);
       db.prepare(
-        "INSERT INTO children(id,name,grade,term,minutes,interests,textbook_versions_json,policy_json) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,grade=excluded.grade,term=excluded.term,minutes=excluded.minutes,interests=excluded.interests,textbook_versions_json=excluded.textbook_versions_json,policy_json=excluded.policy_json",
+        "INSERT INTO children(id,name,grade,term,minutes,interests,textbook_versions_json,policy_json) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,grade=excluded.grade,term=excluded.term,minutes=excluded.minutes,interests=excluded.interests,textbook_versions_json=excluded.textbook_versions_json,policy_json=excluded.policy_json,needs_confirmation=0",
       ).run(
         id,
         p.name,

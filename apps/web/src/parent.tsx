@@ -1,5 +1,7 @@
 import { Evidence } from "./knowledge";
+import { Guide } from "./guide";
 import { useState } from "react";
+import "./workbench.css";
 import {
   drillNames,
   gameNames,
@@ -11,27 +13,29 @@ import {
   gradeNames,
   gradeTrack,
 } from "@zhiya/shared";
-import { type Body, firstLesson, lessonLabel } from "./api";
+import { type Body, firstLesson, lessonLabel, needsCorrection } from "./api";
 import {
   Camera,
   Check,
   ChevronRight,
+  CircleAlert,
   ClipboardCheck,
   Clock3,
   Eraser,
   Headphones,
   FilePenLine,
+  Pencil,
   Printer,
   Send,
   SlidersHorizontal,
   Calculator,
   BookOpenCheck,
   ChartNoAxesCombined,
-  Plus,
   Puzzle,
   ShieldCheck,
   UserRound,
   Sparkles,
+  Wrench,
 } from "lucide-react";
 import {
   uuid,
@@ -47,11 +51,42 @@ import {
 } from "./api";
 
 const tools = [
-  { label: "整页批改", icon: Camera, color: "red", id: "photo" },
-  { label: "试卷擦除", icon: Eraser, color: "blue", id: "erase" },
-  { label: "作文精批", icon: FilePenLine, color: "purple", id: "essay" },
-  { label: "打巩固卷", icon: Printer, color: "teal", id: "print" },
+  {
+    label: "整页批改",
+    caption: "拍照核对作业",
+    icon: Camera,
+    color: "red",
+    id: "photo",
+  },
+  {
+    label: "试卷擦除",
+    caption: "去手写印重练",
+    icon: Eraser,
+    color: "blue",
+    id: "erase",
+  },
+  {
+    label: "作文精批",
+    caption: "局部点拨批注",
+    icon: FilePenLine,
+    color: "purple",
+    id: "essay",
+  },
+  {
+    label: "打印巩固卷",
+    caption: "生成 A4 纸卷",
+    icon: Printer,
+    color: "teal",
+    id: "print",
+  },
 ];
+
+function emptyBankHint(child: Profile) {
+  return (
+    gradeName(child) +
+    "暂无同步题库。可先选互动闯关，或用试卷擦除准备纸笔练习。"
+  );
+}
 const themes = [
   "🧱 乐高积木",
   "🦖 恐龙世界",
@@ -222,6 +257,7 @@ export function LessonForm({
   state,
   send,
   finish,
+  onPrinted,
   kind,
   initial,
   original,
@@ -231,13 +267,20 @@ export function LessonForm({
   state: State;
   send: Action;
   finish: (s: string) => void;
+  onPrinted?: (id: string) => void;
   kind: Body<"plan">["items"][number]["kind"];
   initial?: Course;
   original?: string;
   source?: { task: string; index: number; first: Task["progress"][number] };
 }) {
+  const { navigate } = useView();
   const list = arrange(state, child);
-  const [subject, setSubject] = useState(initial?.subject || "数学");
+  const defaultSubject =
+    initial?.subject ||
+    (list.some((c) => c.subject === "数学")
+      ? "数学"
+      : (list[0]?.subject ?? "数学"));
+  const [subject, setSubject] = useState(defaultSubject);
   const [id, setId] = useState(initial?.id || "");
   const [mode, setMode] = useState<"ai" | "bank">(
     source && state.ai ? "ai" : "bank",
@@ -253,16 +296,19 @@ export function LessonForm({
   const current = list.filter((c) => c.subject === subject);
   const topic = current.find((c) => c.id === id) || firstLesson(current);
   const [problem, setProblem] = useState("");
+  const bankHint = emptyBankHint(child);
+  const isPrint = scene === "print";
   return (
     <form
       className="stack"
       onChange={() => setKey(uuid())}
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!topic) return;
         setPending(true);
         setProblem("");
         try {
-          await send("plan", {
+          const result = await send("plan", {
             child: child.id,
             key,
             items: [
@@ -276,11 +322,17 @@ export function LessonForm({
               },
             ],
           });
-          finish(
-            scene === "print"
-              ? "试卷已生成，点开任务即可打印。"
-              : "已加入今日清单。",
-          );
+          const printedId =
+            result && "taskIds" in result ? result.taskIds?.[0] : undefined;
+          if (isPrint && printedId && onPrinted) {
+            onPrinted(printedId);
+          } else {
+            finish(
+              isPrint
+                ? "试卷已生成，点开任务即可打印。"
+                : "已发给" + child.name + "。",
+            );
+          }
         } catch (e) {
           setProblem((e as Error).message);
         } finally {
@@ -290,56 +342,100 @@ export function LessonForm({
     >
       <h2>
         {source
-          ? "核对错因与追练"
-          : scene === "print"
-            ? "打巩固卷"
-            : "安排练习"}
+          ? "核对错因与立即追练"
+          : isPrint
+            ? "生成 A4 打印巩固卷"
+            : "自选练习 · 立即发送"}
       </h2>
-      <div className="grid grid-cols-2 gap-3">
-        <label>
-          学科
-          <select
-            value={subject}
-            disabled={!!source}
-            onChange={(e) => {
-              setSubject(e.target.value);
-              setId("");
-            }}
-          >
-            <option>数学</option>
-            <option>语文</option>
-          </select>
-        </label>
-        <label>
-          题量
-          <select value={count} onChange={(e) => setCount(+e.target.value)}>
-            {[3, 4, 5, 6].map((n) => (
-              <option key={n} value={n}>
-                {n} 题
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label>
-        课文或知识点
-        <select
-          disabled={!!source}
-          value={topic?.id}
-          onChange={(e) => setId(e.target.value)}
-        >
-          {current.map((c) => (
-            <option key={c.id} value={c.id}>
-              {lessonLabel(c)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {topic?.reviewYear && (
-        <small className="muted">
-          人教版 · {topic.reviewYear} 年审核 ·{" "}
-          {topic.subject === "数学" ? "本单元起始页" : "课本"}第 {topic.page} 页
-        </small>
+      {!list.length ? (
+        <div className="empty-bank stack" role="status">
+          <div>
+            <strong>当前册次暂无内置课本题库</strong>
+            <p>{bankHint}</p>
+          </div>
+          <div className="row">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                finish("");
+                navigate("profile");
+              }}
+            >
+              <Pencil size={17} />
+              去修改年级册次
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              学科
+              <select
+                value={subject}
+                disabled={!!source}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  setId("");
+                }}
+              >
+                <option>数学</option>
+                <option>语文</option>
+              </select>
+            </label>
+            <label>
+              题量
+              <select value={count} onChange={(e) => setCount(+e.target.value)}>
+                {[3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    {n} 题
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {current.length ? (
+            <label>
+              课文或知识点
+              <select
+                disabled={!!source}
+                value={topic?.id}
+                onChange={(e) => setId(e.target.value)}
+              >
+                {current.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {lessonLabel(c)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="empty-bank" role="status">
+              <p>
+                {gradeName(child)}暂无{subject}课次，可切换另一学科或调整册次。
+              </p>
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  finish("");
+                  navigate("profile");
+                }}
+              >
+                <Pencil size={16} />
+                修改年级册次
+              </button>
+            </div>
+          )}
+          {topic?.reviewYear && (
+            <small className="muted">
+              人教版 · {topic.reviewYear} 年审核 ·{" "}
+              {topic.subject === "数学" ? "本单元起始页" : "课本"}第{" "}
+              {topic.page} 页
+            </small>
+          )}
+        </>
       )}
       <label>
         练习场景
@@ -350,7 +446,7 @@ export function LessonForm({
         >
           {["sync", "mistake", "transfer", "weak", "unit", "print"].map((k) => (
             <option key={k} value={k}>
-              {labels[k]}
+              {k === "print" ? "A4 打印巩固卷（纸笔完成）" : labels[k]}
             </option>
           ))}
         </select>
@@ -374,7 +470,7 @@ export function LessonForm({
                 {source.first.correction &&
                   " · 订正 " + source.first.correction.value}
               </p>
-              {state.features.tutor && (
+              {state.features.tutor ? (
                 <button
                   className="soft"
                   type="button"
@@ -399,6 +495,11 @@ export function LessonForm({
                   <Sparkles />
                   {analyzing ? "正在核对…" : "AI 分析可能错因"}
                 </button>
+              ) : (
+                <p className="ai-note" role="status">
+                  当前未配置 AI
+                  错因分析，可直接对照首答手动填写错因，并用原始题库安排同类追练。
+                </p>
               )}
               {suggestion && (
                 <div className="tip stack">
@@ -426,46 +527,84 @@ export function LessonForm({
             已确认错因
             <input
               maxLength={300}
+              placeholder="例如：进位漏加 1、看错运算符号"
               value={cause}
               onChange={(e) => setCause(e.target.value)}
             />
           </label>
         </>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        {(["bank", "ai"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className="soft"
-            aria-pressed={m === mode}
-            disabled={m === "ai" && !state.ai}
-            onClick={() => {
-              setMode(m);
-              setKey(uuid());
-            }}
-          >
-            {m === "ai" ? "AI 出题" : "原始题库"}
-          </button>
-        ))}
+      <div className="stack" style={{ gap: "8px" }}>
+        <div className="grid grid-cols-2 gap-2">
+          {(["bank", "ai"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="soft"
+              aria-pressed={m === mode}
+              disabled={m === "ai" && !state.ai}
+              onClick={() => {
+                setMode(m);
+                setKey(uuid());
+              }}
+            >
+              {m === "ai" ? "AI 出题" : "原始题库"}
+            </button>
+          ))}
+        </div>
+        {!state.ai && (
+          <p className="ai-note" role="status">
+            当前未开启 AI 出题，已使用内置精选「原始题库」直接组题。
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                finish("");
+                navigate("ops");
+              }}
+            >
+              去运维台查看
+            </button>
+          </p>
+        )}
       </div>
+      <p className={"form-note" + (isPrint ? " paper-note" : "")}>
+        {isPrint
+          ? "生成带卷号的 A4 试卷，纸上作答后可拍照回传。"
+          : `确认后，这组练习将直接发到${child.name}的今日清单。`}
+      </p>
       {problem && <p role="alert">{problem}</p>}
       <button className="primary" disabled={pending || analyzing || !topic}>
-        <Send />
-        {pending ? "正在出题和核对…" : "加入" + child.name + "的清单"}
+        {isPrint ? <Printer /> : <Send />}
+        {pending
+          ? isPrint
+            ? "正在生成打印卷…"
+            : "正在出题并发送…"
+          : isPrint
+            ? "生成巩固卷并打开打印预览"
+            : "立即发给" + child.name}
       </button>
     </form>
   );
 }
 export function Parent({ child, state, tasks, send, open, finish }: Args) {
   const { navigate } = useView();
+  const guideVersion = useView((v) => v.guideVersion);
   const courses = arrange(state, child);
-  const math = courses.find((c) => c.subject === "数学")!;
+  const math = courses.find((c) => c.subject === "数学");
   const chinese = courses.find(
     (c) => c.subject === "语文" && c.terms.length >= 3,
   );
   const practice = firstLesson(courses.filter((c) => c.subject === "语文"));
   const recent = tasks.filter((t) => t.day === state.today);
+  const unfinishedEarlier = tasks.filter(
+    (t) => t.day !== state.today && !completed(t),
+  );
+  const activeReceipts = [...recent, ...unfinishedEarlier];
+  const pendingPapers = (state.papers ?? []).filter(
+    (p) => p.child === child.id && p.pending > 0,
+  );
+  const pendingQuestionCount = pendingPapers.reduce((n, p) => n + p.pending, 0);
   const records = tasks
     .flatMap((t) => t.progress.map((p, i) => ({ ...p, item: t.items[i] })))
     .filter((r) => Date.now() - r.at < 7 * 86400000);
@@ -500,8 +639,16 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
       },
     ] as const
   ).filter((item) => item.course || item.kind === "interactive_drill");
-  const [picked, setPicked] = useState<string[]>(
-    choices.slice(0, 2).map((c) => c.kind),
+  const hasActiveScreenTasks = tasks.some(
+    (t) =>
+      t.kind !== "print" &&
+      t.kind !== "paper" &&
+      (t.day === state.today || !completed(t)),
+  );
+  const [picked, setPicked] = useState<string[]>(() =>
+    courses.length > 0 && !hasActiveScreenTasks
+      ? choices.slice(0, 1).map((c) => c.kind)
+      : [],
   );
   const [plugin, setPlugin] = useState<DrillType>("math.calc_choice");
   const [mode, setMode] = useState<GameMode | "">("");
@@ -510,6 +657,14 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
   const [sending, setSending] = useState(false);
   const [key, setKey] = useState(uuid);
   const [message, setMessage] = useState("");
+  const sentTodayKinds = new Set(recent.map((t) => t.kind));
+  const hasPlannedBefore = tasks.some((t) => t.kind !== "paper");
+  const isFirstPlan =
+    (!hasPlannedBefore && !state.correctCount) || guideVersion > 0;
+  const bankHint = emptyBankHint(child);
+  const missingSomeAi =
+    !state.ai || !state.features.vision || !state.features.essay;
+
   async function dispatch() {
     setSending(true);
     setMessage("");
@@ -523,7 +678,7 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
               unit:
                 plugin === "math.calc_choice"
                   ? (math?.id ?? plugin)
-                  : (chinese?.id ?? plugin),
+                  : (chinese?.id ?? practice?.id ?? plugin),
               count: 4,
               mode: "bank" as const,
             }
@@ -546,221 +701,378 @@ export function Parent({ child, state, tasks, send, open, finish }: Args) {
     }
   }
   return (
-    <div className="stack home">
-      <section className="family-hero">
+    <div className="parent-workbench home">
+      <section
+        className={
+          "sheet stack todo-card " +
+          (pendingPapers.length ? "has-pending" : "todo-calm")
+        }
+        aria-label="今日待办"
+      >
+        {pendingPapers.length ? (
+          <>
+            <div className="line">
+              <h2>
+                <CircleAlert />
+                今日待办
+              </h2>
+              <div className="row">
+                <span className="pill amber">
+                  {pendingQuestionCount} 题待核对
+                </span>
+                <button className="pill" onClick={() => open("edit")}>
+                  <ShieldCheck size={16} />
+                  护眼 {child.minutes} 分钟
+                </button>
+              </div>
+            </div>
+            <div className="stack" style={{ gap: "10px" }}>
+              {pendingPapers.map((p) => (
+                <button
+                  key={p.id}
+                  className="todo-item"
+                  onClick={() => open("photo:" + p.id)}
+                >
+                  <span>
+                    <b>作业原卷 · 共 {p.total} 题</b>
+                    <small>
+                      {new Date(p.created).toLocaleDateString("zh-CN")} ·{" "}
+                      {p.pending} 题待家长核对确认
+                    </small>
+                  </span>
+                  <span className="todo-action">
+                    去核对
+                    <ChevronRight size={16} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="todo-calm-row">
+            <div className="todo-calm-main">
+              <h2>
+                <ClipboardCheck />
+                今日待办
+              </h2>
+              <span className="muted">
+                {!courses.length
+                  ? `${gradeName(child)}内置题库暂未收录，建议先调整册次`
+                  : wrong && missed
+                    ? "暂无待核对原卷 · 有近期错题可安排同类追练"
+                    : "暂无待核对作业原卷"}
+              </span>
+            </div>
+            <div className="row">
+              <button className="link" onClick={() => open("photo")}>
+                <Camera size={17} />
+                拍照批改
+              </button>
+              <button className="pill" onClick={() => open("edit")}>
+                <ShieldCheck size={16} />
+                护眼 {child.minutes} 分钟
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="sheet stack checklist checklist-card">
         <div className="line">
-          <h1>家长工具箱</h1>
-          <button className="pill" onClick={() => open("edit")}>
-            <ShieldCheck size={17} />
-            护眼 {child.minutes} 分钟
+          <h2>
+            <ClipboardCheck />
+            今日伴学清单
+          </h2>
+          <span
+            className={
+              "pill " + (total > child.minutes ? "over-limit" : "amber")
+            }
+          >
+            预计 {total} 分钟
+          </span>
+        </div>
+        {isFirstPlan && (
+          <Guide child={child.id} step="plan">
+            第一次可以先选一项，约 3 分钟。
+          </Guide>
+        )}
+        {!courses.length && (
+          <div className="empty-bank stack" role="status">
+            <div>
+              <strong>{gradeName(child)}暂无内置课本题库</strong>
+              <p>{bankHint}</p>
+            </div>
+            <div className="row">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => open("edit")}
+              >
+                <Pencil size={17} />
+                核对年级和册次
+              </button>
+              <button
+                type="button"
+                className="soft"
+                onClick={() => open("photo")}
+              >
+                <Camera size={17} />
+                拍现有作业批改
+              </button>
+            </div>
+          </div>
+        )}
+        {hasActiveScreenTasks && !picked.length && (
+          <p className="muted">
+            {unfinishedEarlier.length
+              ? `还有 ${unfinishedEarlier.length} 项往日练习可以继续。`
+              : `今天已安排 ${recent.length} 项任务。可勾选更多练习。`}
+          </p>
+        )}
+        <div>
+          {choices.map((c) => (
+            <label
+              className={"pick " + (picked.includes(c.kind) ? "picked" : "")}
+              key={c.kind}
+            >
+              <input
+                type="checkbox"
+                checked={picked.includes(c.kind)}
+                disabled={sending}
+                onChange={() => {
+                  setPicked((prev) =>
+                    prev.includes(c.kind)
+                      ? prev.filter((k) => k !== c.kind)
+                      : [...prev, c.kind],
+                  );
+                  setKey(uuid());
+                }}
+              />
+              <span className={"mini " + c.color}>
+                <c.icon />
+              </span>
+              <span>
+                <span className="pick-title">
+                  {labels[c.kind]}
+                  {sentTodayKinds.has(c.kind) && (
+                    <span className="task-badge sent">今日已发</span>
+                  )}
+                </span>
+                <small>
+                  {c.kind === "interactive_drill"
+                    ? drillNames[plugin]
+                    : c.course?.title}
+                </small>
+              </span>
+              <small>{c.min} 分</small>
+            </label>
+          ))}
+        </div>
+        {picked.includes("interactive_drill") && (
+          <fieldset
+            className="game-picker"
+            disabled={sending}
+            onChange={() => setKey(uuid())}
+          >
+            <label>
+              闯关题型
+              <select
+                value={plugin}
+                onChange={(e) => setPlugin(drillType.parse(e.target.value))}
+              >
+                {drillType.options.map((type) => (
+                  <option key={type} value={type}>
+                    {drillNames[type]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              推荐玩法
+              <select
+                value={mode}
+                onChange={(e) =>
+                  setMode(e.target.value ? gameMode.parse(e.target.value) : "")
+                }
+              >
+                <option value="">按兴趣推荐</option>
+                {gameMode.options.map((m) => (
+                  <option key={m} value={m}>
+                    {gameNames[m]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </fieldset>
+        )}
+        {total > child.minutes && (
+          <div className="limit-message" role="alert">
+            已超过 {child.minutes} 分钟护眼时长，建议减少一项或改打 A4
+            纸质巩固卷。
+            <button
+              type="button"
+              className="link"
+              onClick={() => open("print")}
+            >
+              <Printer size={17} />
+              生成 A4 打印巩固卷
+            </button>
+          </div>
+        )}
+        <div className="checklist-actions">
+          <button type="button" className="link" onClick={() => open("sync")}>
+            <SlidersHorizontal />
+            自选课次并发送
+          </button>
+          <button type="button" className="link" onClick={() => open("print")}>
+            <Printer />
+            生成 A4 打印巩固卷
           </button>
         </div>
-        <div className="toolset">
+        {message && <p role="alert">{message}</p>}
+        <button
+          disabled={!selected.length || sending}
+          className="primary honey"
+          onClick={dispatch}
+        >
+          <Send />
+          {sending
+            ? "正在下发…"
+            : selected.length
+              ? `下发 ${selected.length} 项给${child.name}`
+              : `勾选后下发给${child.name}`}
+        </button>
+      </section>
+
+      <section className="sheet stack receipts-card">
+        <div className="line">
+          <h2>
+            <Clock3 />
+            今日回执
+          </h2>
+          <span className="muted">
+            {recent.filter(completed).length} / {recent.length}
+          </span>
+        </div>
+        {!activeReceipts.length && (
+          <p className="muted">今天还没有下发任务。</p>
+        )}
+        {activeReceipts.map((t) => {
+          const isPrint = t.kind === "print";
+          const pendingWrong = t.progress.filter(needsCorrection).length;
+          return (
+            <button
+              key={t.id}
+              className="list-row"
+              onClick={() => open("receipt:" + t.id)}
+            >
+              <span>
+                {t.title}
+                <small>
+                  {t.day !== state.today && `${t.day} 未完成 · `}
+                  {isPrint ? "纸质巩固卷" : labels[t.kind]}
+                  {t.started && " · 已开始"}
+                  {pendingWrong > 0 && ` · ${pendingWrong} 题待订正`}
+                </small>
+              </span>
+              <b>
+                {isPrint
+                  ? t.paperStatus === "graded" || completed(t)
+                    ? "已批改"
+                    : t.paperStatus === "partial"
+                      ? "部分核对"
+                      : t.paperStatus === "printed"
+                        ? "已生码 · 待回传"
+                        : "待打印"
+                  : completed(t)
+                    ? "已完成"
+                    : (t.solvedCount ?? t.progress.length) +
+                      " / " +
+                      t.items.length}
+              </b>
+              <ChevronRight />
+            </button>
+          );
+        })}
+      </section>
+
+      <section className="sheet stack toolbox-card">
+        <div className="line">
+          <h2>
+            <Wrench />
+            常用工具
+          </h2>
+        </div>
+        <div className="tool-grid">
           {tools.map((t) => (
             <button key={t.id} onClick={() => open(t.id)}>
               <span className={"tile " + t.color}>
                 <t.icon />
               </span>
-              {t.label}
+              <span>
+                {t.label}
+                <small>{t.caption}</small>
+              </span>
             </button>
           ))}
         </div>
-      </section>
-      <div className="columns">
-        <div className="stack">
-          <div className="sheet stack checklist">
-            <div className="line">
-              <h2>
-                <ClipboardCheck />
-                今晚伴学清单
-              </h2>
-              <span
-                className={
-                  "pill " + (total > child.minutes ? "over-limit" : "amber")
-                }
-              >
-                预计 {total} 分钟
-              </span>
-            </div>
-            <div>
-              {choices.map((c) => (
-                <label
-                  className={
-                    "pick " + (picked.includes(c.kind) ? "picked" : "")
-                  }
-                  key={c.kind}
-                >
-                  <input
-                    type="checkbox"
-                    checked={picked.includes(c.kind)}
-                    disabled={sending}
-                    onChange={() => {
-                      setPicked((prev) =>
-                        prev.includes(c.kind)
-                          ? prev.filter((k) => k !== c.kind)
-                          : [...prev, c.kind],
-                      );
-                      setKey(uuid());
-                    }}
-                  />
-                  <span className={"mini " + c.color}>
-                    <c.icon />
-                  </span>
-                  <span>
-                    {labels[c.kind]}
-                    <small>
-                      {c.kind === "interactive_drill"
-                        ? drillNames[plugin]
-                        : c.course?.title}
-                    </small>
-                  </span>
-                  <small>{c.min} 分</small>
-                </label>
-              ))}
-            </div>
-            {picked.includes("interactive_drill") && (
-              <fieldset
-                className="game-picker"
-                disabled={sending}
-                onChange={() => setKey(uuid())}
-              >
-                <label>
-                  闯关题型
-                  <select
-                    value={plugin}
-                    onChange={(e) => setPlugin(drillType.parse(e.target.value))}
-                  >
-                    {drillType.options.map((type) => (
-                      <option key={type} value={type}>
-                        {drillNames[type]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  推荐玩法
-                  <select
-                    value={mode}
-                    onChange={(e) =>
-                      setMode(
-                        e.target.value ? gameMode.parse(e.target.value) : "",
-                      )
-                    }
-                  >
-                    <option value="">按兴趣推荐</option>
-                    {gameMode.options.map((m) => (
-                      <option key={m} value={m}>
-                        {gameNames[m]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </fieldset>
-            )}
-            {total > child.minutes && (
-              <div className="limit-message" role="alert">
-                已超过护眼时长，建议减少一项或改为纸笔打印。
-                <button className="link" onClick={() => open("print")}>
-                  <Printer size={17} />
-                  打印巩固卷
-                </button>
-              </div>
-            )}
-            <button className="link" onClick={() => open("sync")}>
-              <SlidersHorizontal />
-              自选课次与练习方式
-            </button>
-            {message && <p role="alert">{message}</p>}
+        {missingSomeAi && (
+          <p className="ai-note" role="status">
+            部分 AI
+            服务未配置：原始题库、打印巩固卷与试卷擦除可直接使用，整页批改和作文也支持手动录入核对。
             <button
-              disabled={!selected.length || sending}
-              className="primary honey"
-              onClick={dispatch}
+              type="button"
+              className="link"
+              onClick={() => navigate("ops")}
             >
-              <Send />
-              {sending ? "正在下发…" : "下发给" + child.name}
+              查看 AI 配置
             </button>
-          </div>
+          </p>
+        )}
+      </section>
+
+      <section className="sheet stack insights-card">
+        <div className="line">
+          <h2>
+            <ChartNoAxesCombined />
+            近期学情
+          </h2>
+          <button className="link" onClick={() => navigate("growth")}>
+            近七天详情
+            <ChevronRight />
+          </button>
         </div>
-        <div className="stack">
-          <section className="sheet stack">
-            <div className="line">
-              <h2>
-                <ChartNoAxesCombined />
-                近七天学情
-              </h2>
-              <button className="link" onClick={() => navigate("growth")}>
-                详情
-                <ChevronRight />
-              </button>
+        <div className="metrics">
+          {[
+            [records.length, "已作答"],
+            [records.filter((a) => a.correct).length, "答对"],
+            [
+              records.filter((a) => !a.correct && !a.correction).length,
+              "待订正",
+            ],
+          ].map(([n, label]) => (
+            <div key={label}>
+              <strong>{n}</strong>
+              <small>{label}</small>
             </div>
-            <div className="metrics">
-              {[
-                [records.length, "已作答"],
-                [records.filter((a) => a.correct).length, "答对"],
-                [
-                  records.filter((a) => !a.correct && !a.correction).length,
-                  "待订正",
-                ],
-              ].map(([n, label]) => (
-                <div key={label}>
-                  <strong>{n}</strong>
-                  <small>{label}</small>
-                </div>
-              ))}
-            </div>
-            <p className="brief">
-              {wrong
-                ? "最近错题：" + wrong.item.stem
-                : records.length
-                  ? "最近七天的练习已完成，暂无待订正的题目。"
-                  : "完成第一组练习后，这里会显示孩子的作答情况。"}
-            </p>
-            {wrong && missed && (
-              <button
-                className="soft"
-                onClick={() => open("retry:" + wrong.item.unit)}
-              >
-                安排同类练习
-              </button>
-            )}
-          </section>
-          <section className="sheet stack">
-            <div className="line">
-              <h2>
-                <Clock3 />
-                今日回执
-              </h2>
-              <span className="muted">
-                {recent.filter(completed).length} / {recent.length}
-              </span>
-            </div>
-            {!recent.length && <p className="muted">今天还没有下发任务。</p>}
-            {recent.map((t) => (
-              <button
-                key={t.id}
-                className="list-row"
-                onClick={() => open("receipt:" + t.id)}
-              >
-                <span>
-                  {t.title}
-                  <small>
-                    {labels[t.kind]}
-                    {t.started && " · 已开始"}
-                  </small>
-                </span>
-                <b>
-                  {completed(t)
-                    ? "已完成"
-                    : (t.solvedCount ?? t.progress.length) +
-                      " / " +
-                      t.items.length}
-                </b>
-                <ChevronRight />
-              </button>
-            ))}
-          </section>
+          ))}
         </div>
-      </div>
+        <p className="brief">
+          {wrong
+            ? "最近错题：" + wrong.item.stem
+            : records.length
+              ? "最近七天的练习已完成，暂无待订正的题目。"
+              : "完成第一组练习后，这里会显示孩子的作答情况。"}
+        </p>
+        {wrong && missed && (
+          <button
+            className="soft"
+            onClick={() => open("retry:" + wrong.item.unit)}
+          >
+            安排同类练习
+          </button>
+        )}
+      </section>
     </div>
   );
 }

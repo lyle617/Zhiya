@@ -49,6 +49,16 @@ function River({
       <i className="sun" />
       <i className="cloud" />
       <i className="finish-flag" />
+      <div className="river-reeds" aria-hidden />
+      <div className="river-reeds far" aria-hidden />
+      {Array.from({ length: total }, (_, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className={i < value ? "trail-fruit collected" : "trail-fruit"}
+          style={{ left: x(i + 1) }}
+        />
+      ))}
       {Array.from({ length: total - 1 }, (_, i) => (
         <i
           key={i}
@@ -129,6 +139,36 @@ export function Stage({
     >
       {tower ? (
         <>
+          <svg
+            className="town"
+            viewBox="0 0 640 180"
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            <path
+              fill="#fbc687"
+              d="M0 160V86H86V103H139V64H172V130H443V100H517V70H604V96H640V160"
+            />
+            <g fill="#fff4d0">
+              {Array.from({ length: 32 }, (_, i) => (
+                <rect
+                  key={i}
+                  x={6 + (i % 16) * 40}
+                  y={113 + Math.floor(i / 16) * 20}
+                  width="12"
+                  height="13"
+                  rx="2"
+                />
+              ))}
+            </g>
+            <path
+              fill="#7cbb86"
+              d="M0 145Q27 120 65 136T150 133Q190 112 211 144H441Q479 121 501 144Q542 106 570 136Q610 111 640 137V180H0"
+            />
+          </svg>
+          <div className="crane" aria-hidden>
+            {value < total && <i key={value} className="hanging-block" />}
+          </div>
           <i className="sun" />
           <i className="cloud" />
           <div className={"stack-base" + (wrong ? " wobble" : "")}>
@@ -143,6 +183,7 @@ export function Stage({
                 ))}
               </div>
             ))}
+            {value === total && <div className="tower-roof" aria-hidden />}
           </div>
         </>
       ) : (

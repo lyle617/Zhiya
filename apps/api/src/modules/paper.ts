@@ -63,7 +63,16 @@ export function paper({
         );
         if (!paper) return c.json({ error: "未找到当前孩子的巩固卷" }, 404);
         const { items, ...summary } = paper;
-        return c.json({ ...summary, count: items.length });
+        return c.json({
+          ...summary,
+          count: items.length,
+          questions: items.map(({ number, stem, answer, unit }) => ({
+            number,
+            stem,
+            answer,
+            unit,
+          })),
+        });
       },
     )
     .get("/api/uploads/:childId/:file", (c) => {
@@ -303,7 +312,10 @@ export function paper({
         db.exec("ROLLBACK");
         throw e;
       }
-      return c.json({ ok: true });
+      return c.json({
+        ok: true,
+        mistakes: accepted.filter(({ attempt }) => !attempt.correct).length,
+      });
     })
     .post(
       "/api/photo",

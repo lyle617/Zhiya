@@ -265,6 +265,17 @@ CREATE TABLE IF NOT EXISTS drill_rounds (
 );
 CREATE INDEX IF NOT EXISTS idx_rounds_child ON drill_rounds(child_id,started_at);`);
   const columns = db.prepare("PRAGMA table_info(children)").all();
+  if (!columns.some((c) => c.name === "needs_confirmation"))
+    db.exec(
+      "ALTER TABLE children ADD COLUMN needs_confirmation INTEGER NOT NULL DEFAULT 0",
+    );
+  if (
+    !db
+      .prepare("PRAGMA table_info(plans)")
+      .all()
+      .some((c) => c.name === "task_ids")
+  )
+    db.exec("ALTER TABLE plans ADD COLUMN task_ids TEXT NOT NULL DEFAULT '[]'");
   if (!columns.some((c) => c.name === "stars_count"))
     db.exec(
       "ALTER TABLE children ADD COLUMN stars_count INTEGER NOT NULL DEFAULT 0",

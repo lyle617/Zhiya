@@ -85,6 +85,9 @@ export const drillType = z.enum([
 ]);
 export type DrillType = z.infer<typeof drillType>;
 export const gameMode = z.enum([
+  "fishing",
+  "space_launch",
+  "memory_flip",
   "dino_bridge",
   "lego_tower",
   "bubble_pop",
@@ -97,6 +100,9 @@ export const drillNames: Record<DrillType, string> = {
   "math.calc_choice": "计算题选答案",
 };
 export const gameNames: Record<GameMode, string> = {
+  fishing: "深海钓鱼",
+  space_launch: "星际发射",
+  memory_flip: "记忆翻牌",
   dino_bridge: "🦖 恐龙过河",
   lego_tower: "🧱 乐高拼塔",
   bubble_pop: "🫧 泡泡点点乐",

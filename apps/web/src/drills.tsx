@@ -1,7 +1,6 @@
 import { useState, useRef } from "react";
 import {
-  ChevronRight,
-  Target,
+  Gamepad2,
   Calculator,
   BookOpen,
   Languages,
@@ -15,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { listPlugins, useView } from "./api";
 
 import { Stage } from "./games/Stage";
+import { GameShelf } from "./games/GameShelf";
 import { drillNames } from "@zhiya/shared";
 export { Drills } from "./games/Game";
 const skins = ["清爽进度", "🦖 恐龙过河", "🧱 乐高拼塔"];
@@ -51,17 +51,23 @@ export function Track({ value, total }: { value: number; total: number }) {
   );
 }
 const names: Record<string, string> = drillNames;
-export function DrillLinks() {
+export function DrillLinks({ childId }: { childId: string }) {
   const { navigate } = useView();
+  const subjectKey = "zhiya-drill-type:" + childId;
+  const [subject, setSubject] = useState(
+    () => sessionStorage.getItem(subjectKey) || "math.calc_choice",
+  );
   const plugins = useQuery({
     queryKey: ["plugins"],
     queryFn: listPlugins,
     staleTime: Infinity,
   });
+  const available = plugins.data?.filter((p) => names[p.type]) ?? [];
+  const selected = available.find((p) => p.type === subject) ?? available[0];
   return (
-    <section className="stack">
+    <section className="stack arcade-lobby">
       <h2>
-        <Target />
+        <Gamepad2 />
         互动闯关
       </h2>
       {plugins.isError && (
@@ -69,36 +75,38 @@ export function DrillLinks() {
           重新加载题型
         </button>
       )}
-      <div className="drill-links">
-        {plugins.data
-          ?.filter((p) => names[p.type])
-          .map((p) => {
-            const Icon =
-              p.subject === "数学"
-                ? Calculator
+      <div className="arcade-subjects" aria-label="闯关题型">
+        {available.map((p) => {
+          const Icon =
+            p.subject === "数学"
+              ? Calculator
+              : p.type === "cn.word_to_pinyin"
+                ? Languages
+                : BookOpen;
+          return (
+            <button
+              key={p.type}
+              aria-pressed={p.type === selected?.type}
+              onClick={() => {
+                sessionStorage.setItem(subjectKey, p.type);
+                setSubject(p.type);
+              }}
+            >
+              <Icon />
+              {p.subject === "数学"
+                ? "口算"
                 : p.type === "cn.word_to_pinyin"
-                  ? Languages
-                  : BookOpen;
-            return (
-              <button
-                key={p.type}
-                className={
-                  "activity " +
-                  (p.subject === "数学"
-                    ? "blue"
-                    : p.type === "cn.word_to_pinyin"
-                      ? "purple"
-                      : "teal")
-                }
-                onClick={() => navigate("drill:" + p.type)}
-              >
-                <Icon />
-                {names[p.type]}
-                <ChevronRight size={18} />
-              </button>
-            );
-          })}
+                  ? "选拼音"
+                  : "选词语"}
+            </button>
+          );
+        })}
       </div>
+      {selected && (
+        <GameShelf
+          choose={(mode) => navigate("drill:" + selected.type + "::" + mode)}
+        />
+      )}
     </section>
   );
 }
@@ -186,7 +194,7 @@ export function Scratch({
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary>
+      <summary className="flex items-center gap-2 min-h-12">
         <PencilLine size={19} />
         方格草稿纸
       </summary>

@@ -1,4 +1,5 @@
 import { pinyin, convert } from "pinyin-pro";
+import { gameMode } from "@zhiya/shared";
 import { evaluate, format, normalize, verify } from "@zhiya/math-sandbox";
 import type { PracticePluginMeta, MistakeRecord } from "@zhiya/shared";
 
@@ -42,15 +43,7 @@ function choice(
     type,
     subject,
     gradeRange: [1, 6],
-    supportedSkins: [
-      "card",
-      "river",
-      "tower",
-      "dino_bridge",
-      "lego_tower",
-      "bubble_pop",
-      "match_pairs",
-    ],
+    supportedSkins: ["card", "river", "tower", ...gameMode.options],
     generate,
     verify(p, answer) {
       return p.answer === answer

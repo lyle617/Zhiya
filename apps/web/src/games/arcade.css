@@ -1,0 +1,748 @@
+.arcade-lobby {
+  padding: 8px 0;
+  gap: 14px;
+}
+.arcade-subjects {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.arcade-subjects button {
+  color: #31584e;
+  font-weight: 700;
+  background: #e1efe7;
+  padding: 6px;
+}
+.arcade-subjects button[aria-pressed="true"] {
+  background: #226749;
+  color: white;
+}
+.game-shelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.game-shelf button {
+  background: white;
+  color: #183448;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow:
+    0 3px 0 #20344122,
+    0 5px 12px #1d354712;
+}
+.game-shelf button:active {
+  transform: translateY(3px);
+}
+.game-shelf button[aria-pressed="true"] {
+  outline: 3px solid #25925d;
+}
+.game-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+[data-mode="fishing"] .game-poster {
+  background: #33ceea;
+}
+[data-mode="space_launch"] .game-poster {
+  background: #262059;
+}
+[data-mode="lego_tower"] .game-poster {
+  background: #ffe4a4;
+}
+[data-mode="match_pairs"] .game-poster {
+  background: #80c6af;
+}
+[data-mode="dino_bridge"] .game-poster {
+  background: #98e8ed;
+}
+[data-mode="bubble_pop"] .game-poster {
+  background: #9465c9;
+}
+.game-shelf span {
+  font-size: 18px;
+  font-weight: 750;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+.game-shelf span svg {
+  color: #247450;
+}
+.game-chooser {
+  width: min(740px, 94%);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 20px;
+  border-radius: 20px;
+  background: #fffbf5;
+  color: #163543;
+}
+.game-chooser .line {
+  margin-bottom: 18px;
+}
+.game-chooser::backdrop {
+  background: #14374599;
+}
+.game .game-head {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.game-head h2 {
+  margin-right: auto;
+}
+.game .round {
+  position: relative;
+  isolation: isolate;
+}
+.game .round > .line:first-child .stem {
+  font-size: 26px;
+  line-height: 1.45;
+}
+.game .star-trail {
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+  color: #e1dbce;
+}
+.star-trail .lit {
+  color: #ffbf23;
+  stroke: #ce7513;
+  animation: star-up 0.48s both;
+}
+@keyframes star-up {
+  0% {
+    transform: scale(0.5) rotate(-40deg);
+  }
+  68% {
+    transform: scale(1.4);
+  }
+}
+.game .game-cheer {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+  top: -36px;
+  left: 50%;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffdb56;
+  color: #6d3706;
+  font-size: 20px;
+  font-weight: 800;
+  border-radius: 28px;
+  padding: 8px 20px;
+  box-shadow: 0 5px 0 #d9932d;
+  animation: game-cheer 0.8s both;
+}
+@keyframes game-cheer {
+  from {
+    transform: translate(-50%, 15px) scale(0.6);
+    opacity: 0;
+  }
+  35%,
+  70% {
+    transform: translate(-50%, -10px);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-50%, -32px);
+    opacity: 0;
+  }
+}
+.game .settlement {
+  background: repeating-conic-gradient(
+    from 12deg at 50% 28%,
+    #fff4ce 0 12deg,
+    #fff8df 12deg 24deg
+  );
+  padding-block: 38px;
+  gap: 18px;
+}
+.game .game-trophy {
+  color: #bc710c;
+  animation: star-up 0.65s;
+}
+.game .settlement {
+  position: relative;
+  overflow: hidden;
+}
+.prize-rain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.prize-rain i {
+  position: absolute;
+  top: -14px;
+  width: 8px;
+  height: 13px;
+  animation: rain-down 1.5s ease-in both;
+}
+@keyframes rain-down {
+  to {
+    transform: translate(-14px, 430px) rotate(590deg);
+  }
+}
+.game[data-mode="lego_tower"] .options button {
+  touch-action: none;
+  cursor: grab;
+  position: relative;
+  user-select: none;
+  border: 0;
+  background: #ffd16a;
+  color: #513209;
+  box-shadow:
+    inset 0 -8px #4825121c,
+    0 4px #bc7723;
+}
+.game[data-mode="lego_tower"] .options {
+  row-gap: 22px;
+  padding-top: 12px;
+}
+.game[data-mode="lego_tower"] .options button:nth-child(2) {
+  background: #91d5ff;
+  color: #183967;
+  box-shadow:
+    inset 0 -8px #226ca537,
+    0 4px #4d8dc1;
+}
+.game[data-mode="lego_tower"] .options button:nth-child(3) {
+  background: #ffa190;
+  color: #6a231b;
+  box-shadow:
+    inset 0 -8px #a21c1233,
+    0 4px #cb6a59;
+}
+.game[data-mode="lego_tower"] .options button:nth-child(4) {
+  background: #91e3bf;
+  color: #155441;
+  box-shadow:
+    inset 0 -8px #09533721,
+    0 4px #48a07c;
+}
+.game[data-mode="lego_tower"] .options button:before {
+  position: absolute;
+  top: -10px;
+  height: 12px;
+  width: 80%;
+  content: "";
+  background: inherit;
+  mask: repeating-linear-gradient(90deg, #000 0 15%, transparent 15% 28%);
+}
+.game .options button.is-dragging {
+  z-index: 8;
+  cursor: grabbing;
+  rotate: 4deg;
+  filter: drop-shadow(0 9px 6px #13242a47);
+  transition: none;
+}
+.drop-target .tower {
+  outline: 4px dashed #238d6d;
+  outline-offset: -4px;
+}
+.game .settlement h2 {
+  font-size: 26px;
+}
+.game .settlement .row {
+  justify-content: center;
+}
+.game .options:not(.bubbles) button {
+  box-shadow: 0 5px 0 #88b4c7;
+  border: 2px solid #a7d2de;
+  font-size: 24px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.game .options button:active {
+  transform: translateY(4px);
+}
+.game .options:not(.bubbles) .right {
+  box-shadow: 0 5px 0 #399775;
+}
+.game .options:not(.bubbles) .wrong {
+  box-shadow: 0 5px 0 #d67967;
+}
+.game .play-stage.bridge {
+  background: linear-gradient(#7fdcfb, #fff9d4);
+}
+.river-reeds {
+  position: absolute;
+  bottom: 4%;
+  left: 6%;
+  width: 9%;
+  height: 8%;
+  border-radius: 50%;
+  background: #4da773;
+  box-shadow:
+    17px 7px 0 -3px #87c753,
+    -12px -8px 0 -2px #79bc60;
+}
+.river-reeds.far {
+  left: auto;
+  right: 5%;
+}
+.river-reeds:after {
+  position: absolute;
+  content: "";
+  left: 35%;
+  bottom: 50%;
+  border-radius: 80% 10% 70% 10%;
+  background: #ff9cbd;
+  width: 16px;
+  height: 16px;
+  rotate: -45deg;
+  box-shadow:
+    -6px -4px #ffccdb,
+    4px 6px #ffccdb;
+}
+.trail-fruit {
+  position: absolute;
+  bottom: 38%;
+  translate: -50%;
+  height: 20px;
+  width: 20px;
+  border-radius: 48% 48% 60% 60%;
+  background: #fc755a;
+  box-shadow:
+    inset -3px -4px #df4d3a,
+    inset 4px 3px #ffb86d;
+  animation: float 1.2s ease-in-out infinite alternate;
+}
+.trail-fruit:before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  bottom: 100%;
+  width: 12px;
+  height: 6px;
+  background: #347d49;
+  border-radius: 8px 0;
+}
+.trail-fruit.collected {
+  opacity: 0;
+  transition: opacity 0.2s 0.32s;
+}
+.game .tower {
+  background: linear-gradient(#98dfff, #fff0cc);
+}
+.town {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  z-index: -1;
+}
+.tower .stack-base {
+  position: relative;
+}
+.tower .brick {
+  width: 48%;
+  border-right: 10px solid #26384c33;
+}
+.tower .brick:first-child {
+  width: 65%;
+}
+.crane {
+  position: absolute;
+  right: 9%;
+  bottom: 17%;
+  width: 20px;
+  height: 74%;
+  border: 3px solid #bb7111;
+  background: repeating-linear-gradient(
+    45deg,
+    #ffd457 0 10px,
+    #d78521 10px 14px
+  );
+}
+.crane:before {
+  content: "";
+  position: absolute;
+  right: -24px;
+  top: -10px;
+  width: min(350px, 42vw);
+  height: 14px;
+  background: inherit;
+  border: inherit;
+}
+.hanging-block {
+  position: absolute;
+  top: 5px;
+  right: 70px;
+  width: 3px;
+  height: 32px;
+  background: #615056;
+  transform-origin: top;
+  animation: crane-sway 2s ease-in-out infinite alternate;
+}
+.hanging-block:after {
+  content: "";
+  position: absolute;
+  left: -24px;
+  top: 100%;
+  width: 52px;
+  height: 22px;
+  background: #f7624b;
+  border-radius: 5px;
+  box-shadow: 0 4px #b83f37;
+}
+@keyframes crane-sway {
+  from {
+    rotate: -16deg;
+  }
+  to {
+    rotate: 16deg;
+  }
+}
+.tower-roof {
+  border-inline: 60px solid transparent;
+  border-bottom: 24px solid #d04c44;
+  animation: drop 0.6s both;
+}
+.game .pair-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: 41% 41%;
+  justify-content: space-between;
+  padding: 0;
+  gap: 0;
+}
+.pair-threads {
+  position: absolute;
+  left: 41%;
+  width: 18%;
+  height: 100%;
+  top: 0;
+  pointer-events: none;
+}
+.pair-threads path {
+  animation: connect-line 0.38s ease-out;
+}
+@keyframes connect-line {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.game .pair-board button:is(.paired, .cleared) {
+  visibility: visible;
+  animation: none;
+  background: #d7f4e9;
+  color: #216f53;
+  border-color: #85c7ad;
+}
+.game .pair-board button.chosen {
+  background: #1b699b;
+  color: white;
+  box-shadow: 0 0 0 3px #a6daff;
+}
+.game .bubbles {
+  background: linear-gradient(#66d6e4, #117fa7);
+  gap: 10px;
+  padding: 14px;
+}
+.game .bubbles button {
+  color: #142a44;
+  font-size: 24px;
+}
+.game .bubbles button:before {
+  animation-duration: 1.6s;
+}
+.game .bubbles .right[aria-pressed="true"]:after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: #fff;
+  box-shadow:
+    0 -50px #fff,
+    35px -35px #ffde62,
+    50px 0 #ffe8fb,
+    35px 35px #ffde62,
+    0 50px white,
+    -35px 35px #ffde62,
+    -50px 0 white,
+    -35px -35px #ffde62;
+  animation: suds 0.6s both;
+}
+@keyframes suds {
+  from {
+    transform: scale(0.4);
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (max-width: 620px) {
+  .game-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .game-shelf span {
+    font-size: 16px;
+    padding: 9px;
+  }
+  .game .game-head {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 5px;
+  }
+  .game .game-head button {
+    padding: 5px 9px;
+    font-size: 15px;
+    gap: 4px;
+  }
+  .game-head button:first-child svg,
+  .game-head button:nth-child(3) svg {
+    display: none;
+  }
+  .game .game-head h2 {
+    font-size: 16px;
+    justify-self: center;
+    margin: 0;
+  }
+  .game .round > .line:first-child .stem {
+    font-size: 21px;
+  }
+  .game .pair-board button {
+    font-size: 17px;
+  }
+  .arcade-subjects button {
+    font-size: 16px;
+    gap: 4px;
+  }
+  .arcade-subjects svg {
+    width: 19px;
+  }
+  .game-chooser {
+    padding: 14px;
+  }
+  .game .bubbles button {
+    font-size: 19px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game *,
+  .game *:before,
+  .game *:after,
+  .play-stage *,
+  .game-shelf button {
+    animation: none !important;
+    transition: none !important;
+  }
+  .game .game-cheer {
+    transform: translateX(-50%);
+  }
+}
+.game-shelf [data-mode="memory_flip"] .game-poster {
+  background: #f58c7b;
+}
+.game .memory button:has(.lucide-circle-help),
+.game .memory button:has(.lucide-circle-question-mark) {
+  background: repeating-linear-gradient(
+    45deg,
+    #3b78cd 0 10px,
+    #4785d7 10px 20px
+  );
+  border-color: #215698;
+  color: white;
+}
+.game .memory > div:last-child button:has(svg[aria-label$="答案卡"]) {
+  background: repeating-linear-gradient(
+    -45deg,
+    #9750bf 0 10px,
+    #a863d2 10px 20px
+  );
+  border-color: #763ea2;
+}
+.memory button.chosen {
+  animation: flip-open 0.28s ease-out;
+}
+@keyframes flip-open {
+  from {
+    transform: scaleX(0.15);
+  }
+}
+.game .pair-board button {
+  min-height: 64px;
+  border-radius: 14px;
+  border: 2px solid #18344a22;
+  padding: 6px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 #20344125;
+}
+.game .pair-board > div {
+  gap: 12px;
+}
+.game .pair-board button:disabled {
+  opacity: 1;
+}
+.arcade-subjects button {
+  border-radius: 12px;
+}
+@media (min-width: 740px) {
+  .game-shelf {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.game .pair-board button.chosen {
+  outline: 3px solid #165188;
+  outline-offset: -1px;
+  background: #2167ac;
+  color: white;
+}
+.game .pair-board button.mismatch,
+.game .options:not(.bubbles) button.wrong {
+  color: #982f22;
+  background: #ffe2d8;
+  outline: 3px solid #ce5947;
+  outline-offset: -3px;
+}
+.game .options:not(.bubbles) button.right {
+  color: #145737;
+  background: #c2f1d3;
+  outline: 3px solid #258654;
+  outline-offset: -3px;
+}
+.game .options button:disabled {
+  opacity: 1;
+}
+.game .options button:is(.right, .wrong) svg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: white;
+  background: #167446;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+}
+.game .options button.wrong svg {
+  background: #b2392d;
+}
+.game .options button {
+  position: relative;
+}
+.game .options.bubbles {
+  background: linear-gradient(#8fe3ff, #459edf 55%, #2672b9);
+  overflow: hidden;
+  padding: 18px;
+  border-radius: 24px;
+}
+.game .options.bubbles button {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  isolation: isolate;
+  aspect-ratio: 1;
+  width: min(100%, 168px);
+  height: auto;
+  min-height: 0;
+  border-radius: 50%;
+  font-weight: 800;
+}
+.game .bubbles button::before {
+  border: 3px solid #fff9;
+  box-shadow:
+    inset 0 -10px 15px #4067ab35,
+    inset 0 5px 10px #fff9,
+    0 9px 10px #19569a40;
+}
+.game .options.bubbles button.wrong::before {
+  background: #ffc7b8;
+}
+.game .options.bubbles button.right::before {
+  background: #aeffce;
+}
+.game .pair-board button svg {
+  flex-shrink: 0;
+}
+.game .pair-board button {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.game .pair-board .chosen svg {
+  color: white;
+}
+.game .pair-prompt {
+  font-size: 20px;
+}
+.game .tip {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.game .tip button {
+  flex-shrink: 0;
+}
+.game .game-head button,
+.game .tip button,
+.game .peek {
+  min-height: 48px;
+  min-width: 48px;
+}
+.tower-target {
+  position: relative;
+}
+.brick-hand {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  pointer-events: none;
+  color: #6b4626;
+  opacity: 0;
+  animation: brick-lift 1.7s 0.4s ease-in-out 2;
+}
+@keyframes brick-lift {
+  0% {
+    transform: translate(-50%, 55px) rotate(-12deg);
+    opacity: 0;
+  }
+  22%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -20px);
+    opacity: 0;
+  }
+}
+.game .stem {
+  text-wrap: balance;
+}
+.game .round .line .game-listen {
+  padding-inline: 10px;
+  flex-shrink: 0;
+}
+@media (max-width: 410px) {
+  .game .round .line:first-child {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+  .game .round > .line:first-child .stem {
+    font-size: 20px;
+  }
+  .game .round .line .game-listen {
+    font-size: 15px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}

@@ -336,6 +336,11 @@ function Practice({
           </button>
         </div>
       )}
+      {!score && voice.unavailableReason && (
+        <p className="tip" role="status">
+          {voice.unavailableReason} 已切换到诗句接龙。
+        </p>
+      )}
       <div className="verse">
         <h1>{poem.title}</h1>
         <p className="muted">
@@ -440,9 +445,6 @@ function Practice({
             <p className="tip" role="status">
               想想上一句的画面，再选一次。
             </p>
-          )}
-          {voice.unavailableReason && (
-            <p className="muted">{voice.unavailableReason}</p>
           )}
         </>
       )}

@@ -36,6 +36,12 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
     return { ...summary, ...history };
   };
   const child = (await state()).children[0].id;
+  const homePapers = async () =>
+    (
+      await (
+        await post("history?view=recent&childId=" + child, undefined)
+      ).json()
+    ).papers;
   const id = crypto.randomUUID();
   const first = {
     number: "1",
@@ -75,6 +81,7 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
   const page = await (await post("paper", { id, child })).json();
   assert.equal(page.rows[0].archived, true);
   assert.equal((await state()).papers[0].pending, 1);
+  assert.deepEqual(await homePapers(), (await state()).papers);
   const next = {
     ...archive,
     version: page.version,
@@ -83,6 +90,7 @@ test("原卷暂存、分批归档、重复请求与原卷权限", async (t) => {
   assert.equal((await post("archive", next)).status, 200);
   assert.equal((await post("archive", archive)).status, 409);
   const parent = await state();
+  assert.deepEqual(await homePapers(), []);
   assert.equal(parent.tasks.length, 2);
   assert.equal(parent.growth[0].pending, 1);
   assert.deepEqual(parent.growth[0].days, []);
@@ -159,18 +167,37 @@ test("家长派单、孩子断点与提交、权限和回执", async () => {
   try {
     const state = await (await post("state", {})).json();
     const id = state.children[0].id;
+    assert.equal(state.needsConfirmation, true);
+    assert.equal(
+      (
+        await post("profile", {
+          id,
+          name: "小禾",
+          grade: 2,
+          term: "上",
+          minutes: 15,
+          interests: "",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await (await post("state", {})).json()).needsConfirmation,
+      false,
+    );
     const req = {
       child: id,
       key: crypto.randomUUID(),
       items: [{ unit: "cnm_p039", count: 3, kind: "sync", mode: "bank" }],
     };
-    assert.equal((await post("plan", req)).status, 200);
-    assert.equal((await post("plan", req)).status, 200);
+    const sent = await (await post("plan", req)).json();
+    assert.deepEqual(await (await post("plan", req)).json(), sent);
     assert.equal((await post("switch", { child: id })).status, 200);
     assert.equal((await post("plan", req)).status, 403);
     const current = await (await post("state", {})).json();
     assert.equal(current.tasks.length, 1);
     const task = current.tasks[0];
+    assert.deepEqual(sent.taskIds, [task.id]);
     assert.equal(task.items[0].answer, undefined);
     const ref = { task: task.id, index: 0 };
     assert.equal((await post("diagnose", ref)).status, 403);

@@ -65,6 +65,8 @@ export type Item = {
   options?: string[];
 };
 export type Task = {
+  self?: boolean;
+  paperStatus?: "printed" | "partial" | "graded";
   solvedCount?: number;
   started?: boolean;
   pluginType?: DrillType;
@@ -79,6 +81,7 @@ export type Task = {
   progress: Attempt[];
 };
 export type State = {
+  needsConfirmation: boolean;
   recitations: InferResponseType<
     typeof client.history.$get,
     200
@@ -219,23 +222,49 @@ export async function fetchState(
     tasks: [...state.tasks, ...history.tasks.filter((t) => !current.has(t.id))],
   } as State;
 }
+// Browser history entries are private to this login and selected child.
+// A reload keeps the current entry, while account changes retire its scope.
+const viewStorage =
+  typeof window === "undefined" ? undefined : window.sessionStorage;
+const viewScope = viewStorage?.getItem("view-scope") || uuid();
+viewStorage?.setItem("view-scope", viewScope);
+function restoredPage(entry: History["state"]) {
+  return entry?.scope === viewScope &&
+    entry.profile === (sessionStorage.getItem("child") || "") &&
+    typeof entry.page === "string"
+    ? entry.page
+    : "home";
+}
 export const useView = create<{
+  guideVersion: number;
   page: string;
   profile: string;
-  navigate: (page: string) => void;
+  navigate: (page: string, replace?: boolean) => void;
   select: (profile: string) => void;
-}>((set) => ({
-  page: "home",
-  profile: sessionStorage.getItem("child") || "",
-  navigate: (page) => {
+}>((set, get) => ({
+  guideVersion: 0,
+  page: typeof window === "undefined" ? "home" : restoredPage(history.state),
+  profile: viewStorage?.getItem("child") || "",
+  navigate: (page, replace = false) => {
+    if (page === get().page) return;
+    const entry = { page, scope: viewScope, profile: get().profile };
+    if (replace) history.replaceState(entry, "");
+    else history.pushState(entry, "");
     set({ page });
     window.scrollTo(0, 0);
   },
   select: (profile) => {
     sessionStorage.setItem("child", profile);
+    history.replaceState({ scope: viewScope, page: "home", profile }, "");
     set({ profile, page: "home" });
+    window.scrollTo(0, 0);
   },
 }));
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", (e) => {
+    useView.setState({ page: restoredPage(e.state) });
+  });
+}
 export const labels: Record<string, string> = {
   sync: "同步练习",
   mistake: "错题追练",
@@ -255,7 +284,7 @@ export const needsCorrection = (p?: Attempt) =>
 export const localDay = (at: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(at);
 export const completed = (task: Task) =>
-  task.progress.length === task.items.length;
+  task.paperStatus === "graded" || task.progress.length === task.items.length;
 export const gradeName = (p: Profile) =>
   gradeNames[p.grade - 1] + "年级" + p.term + "册";
 

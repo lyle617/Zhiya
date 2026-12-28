@@ -1,6 +1,10 @@
 import { Coach } from "./coach";
+import { useVoiceInput } from "./voice";
+import { spokenAnswer } from "./spoken-answer";
+import { Guide } from "./guide";
 import { Track, DrillLinks, Scratch } from "./drills";
 import { useState, useEffect, useRef } from "react";
+import "./workbench.css";
 import {
   BookOpen,
   Headphones,
@@ -12,8 +16,11 @@ import {
   ChevronRight,
   ArrowLeft,
   Play,
+  Printer,
+  Mic,
   Star,
   Calculator,
+  Clock3,
   Target,
   Puzzle,
 } from "lucide-react";
@@ -29,7 +36,27 @@ import {
   needsCorrection,
   firstLesson,
   lessonLabel,
+  localDay,
+  useView,
 } from "./api";
+
+function formatDuration(seconds: number) {
+  if (seconds < 60) return Math.max(1, seconds) + " 秒";
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return s ? `${m} 分 ${s} 秒` : `${m} 分钟`;
+}
+
+function mergeAttempt(
+  server?: Task["progress"][number],
+  local?: Task["progress"][number],
+) {
+  if (!server) return local;
+  if (!local) return server;
+  if (server.correction) return server;
+  if (local.correction) return { ...server, correction: local.correction };
+  return server;
+}
 
 export function Chinese({
   lessons,
@@ -44,20 +71,23 @@ export function Chinese({
     dictation ? u.words >= 3 : u.types.length,
   );
   const [id, pick] = useState(firstLesson(options)?.id);
-  const lesson = options.find((u) => u.id === id);
+  const selectedId = options.some((u) => u.id === id)
+    ? id
+    : firstLesson(options)?.id;
+  const lesson = options.find((u) => u.id === selectedId);
   const [topic, choose] = useState("");
   const current = lesson?.types.find((t) => t === topic) ?? lesson?.types[0];
   return (
     <div className="stack">
       <h2>
         {dictation ? <Headphones /> : <BookOpen />}
-        {dictation ? "生字听写" : "语文专项"}
+        {dictation ? "生字听写（自选）" : "语文专项（自选）"}
       </h2>
-      {lesson ? (
+      {lesson && selectedId ? (
         <>
           <label>
             本册课文
-            <select value={id} onChange={(e) => pick(e.target.value)}>
+            <select value={selectedId} onChange={(e) => pick(e.target.value)}>
               {options.map((u) => (
                 <option key={u.id} value={u.id}>
                   {lessonLabel(u)}
@@ -82,18 +112,24 @@ export function Chinese({
           )}
           <button
             className="primary"
-            onClick={() => begin(id, dictation ? undefined : current)}
+            onClick={() => {
+              begin(selectedId, dictation ? undefined : current);
+            }}
           >
             <Play />
-            {dictation ? "开始听写" : "开始专项练习"}
+            {dictation ? "开始自选听写" : "开始自选专项"}
           </button>
         </>
       ) : (
-        <p>本册暂无可用内容。</p>
+        <p className="muted">
+          当前册次暂无可用的{dictation ? "听写词表" : "语文专项"}
+          ，可请家长确认年级册次。
+        </p>
       )}
     </div>
   );
 }
+
 function TenFrame({ ones: [left, right] }: { ones: [number, number] }) {
   const [choice, select] = useState("");
   const enough = left + right >= 10;
@@ -152,6 +188,7 @@ function TenFrame({ ones: [left, right] }: { ones: [number, number] }) {
     </div>
   );
 }
+
 function CropPreview({ childId, file }: { childId: string; file: string }) {
   const [open, toggle] = useState(false);
   const [src, setSrc] = useState("");
@@ -199,7 +236,9 @@ function CropPreview({ childId, file }: { childId: string; file: string }) {
     </details>
   );
 }
+
 export function Study({
+  earlyReader,
   task,
   send,
   exit,
@@ -209,6 +248,7 @@ export function Study({
   cloudAsr,
   onCorrected,
 }: {
+  earlyReader: boolean;
   task: Task;
   send: Action;
   exit: () => void;
@@ -218,40 +258,60 @@ export function Study({
   cloudAsr: boolean;
   onCorrected: () => void;
 }) {
+  const isPaperOnly = task.kind === "print" && correctionIndex === undefined;
+  const selfTask = task.self;
+  const [localAttempts, setLocalAttempts] = useState<
+    Record<number, Task["progress"][number]>
+  >({});
+  const [localAnswers, setLocalAnswers] = useState<
+    Record<number, { answer?: string; explanation?: string }>
+  >({});
+  const [localHint, setLocalHint] = useState<{
+    key: string;
+    guide: NonNullable<Task["items"][number]["guide"]>;
+  }>();
   const [index, setIndex] = useState(
     correctionIndex ?? Math.min(task.progress.length, task.items.length - 1),
   );
-  const item = task.items[index];
+  const [summary, setSummary] = useState(
+    () =>
+      !isPaperOnly &&
+      correctionIndex === undefined &&
+      task.progress.length >= task.items.length,
+  );
+  const [fromSummary, setFromSummary] = useState(false);
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+
+  const attempts = task.items.map((_, i) =>
+    mergeAttempt(task.progress[i], localAttempts[i]),
+  );
+  const answeredCount = attempts.filter(Boolean).length;
+  const allAnswered = answeredCount >= task.items.length;
+  const unlockedIndex = Math.min(answeredCount, task.items.length - 1);
+
+  const item = task.items[index] ?? task.items[0];
   const [retry, setRetry] = useState(correctionIndex !== undefined);
-  const first = task.progress[index];
+  const first = attempts[index];
   const correcting = retry && !first?.correction;
   const key = task.id + "-" + index + (correcting ? "-correction" : "");
   const [value, setValue] = useState(() => localStorage.getItem(key) || "");
-  const hint = item.guide;
+
+  useEffect(() => {
+    setValue(localStorage.getItem(key) || "");
+  }, [key]);
+
+  const hintKey = task.id + ":" + index;
+  const serverGuide = item?.guide;
+  const cachedGuide = localHint?.key === hintKey ? localHint.guide : undefined;
+  const hint =
+    cachedGuide && (!serverGuide || cachedGuide.level >= serverGuide.level)
+      ? cachedGuide
+      : serverGuide;
+
   const [asking, setAsking] = useState(false);
   const [scratch, setScratch] = useState<{ key: string; image: string }>();
   const [inspectBusy, setInspectBusy] = useState(false);
   const [localQuestion, setLocalQuestion] = useState("");
-  async function requestHint() {
-    setAsking(true);
-    try {
-      await send("hint", {
-        task: task.id,
-        index,
-        level: (hint?.level ?? 0) + 1,
-      });
-      setError("");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setAsking(false);
-    }
-  }
-  const [reply, setReply] = useState<{
-    reply: Task["progress"][number];
-    answer?: string;
-    explanation?: string;
-  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [repeat, repeats] = useState(2);
@@ -262,14 +322,84 @@ export function Study({
   const playback = useRef<AbortController | null>(null);
   const [speaking, setSpeaking] = useState<"read" | "hint" | null>(null);
   const [loading, setLoading] = useState(false);
+  const [spokenKey, setSpokenKey] = useState("");
+  const math =
+    item?.subject === "数学" ||
+    task.kind === "oral" ||
+    item?.unit.startsWith("cnm");
+  const voice = useVoiceInput({
+    cloudAsr,
+    hint: math
+      ? "小学数学口答，数字、加数、减数、乘法、除法。"
+      : "小学语文，学生口答一个词或短句。",
+    onResult(text) {
+      const answer = spokenAnswer(text, math);
+      if (!answer || answer.length > 80) {
+        setError("没听清，再说一遍吧。");
+        return;
+      }
+      fill(answer);
+      setSpokenKey(key);
+    },
+  });
+  const recording = voice.listening || voice.busy;
+  useEffect(() => {
+    voice.cancel();
+    setSpokenKey("");
+    return () => window.speechSynthesis?.cancel();
+  }, [key, summary]);
+
   function stop() {
     playback.current?.abort();
     playback.current = null;
     setSpeaking(null);
     setLoading(false);
   }
-  useEffect(() => stop, [index, first?.at, first?.correction?.at]);
+
+  useEffect(() => stop, [index, summary, first?.at, first?.correction?.at]);
+
+  useEffect(() => {
+    function onVisibility() {
+      if (document.hidden) stop();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (isPaperOnly || summary) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setSessionSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPaperOnly, summary]);
+
+  function leaveStudy() {
+    stop();
+    exit();
+  }
+  async function requestHint() {
+    if (!item) return;
+    setAsking(true);
+    try {
+      const guide = await send("hint", {
+        task: task.id,
+        index,
+        level: (hint?.level ?? 0) + 1,
+      });
+      if (guide && typeof guide === "object" && "hint" in guide) {
+        setLocalHint({ key: hintKey, guide });
+      }
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAsking(false);
+    }
+  }
+
   async function play(kind: "read" | "hint") {
+    if (!item) return;
     stop();
     if (speaking === kind) return;
     const controller = new AbortController();
@@ -372,18 +502,21 @@ export function Study({
     setLoading(false);
     read();
   }
+
   function fill(next: string) {
     setValue(next);
     localStorage.setItem(key, next);
   }
+
   useEffect(() => {
-    if (auto && item.dictation && !first) {
+    if (!summary && !isPaperOnly && auto && item?.dictation && !first) {
       const timer = setTimeout(() => void play("read"), 200);
       return () => clearTimeout(timer);
     }
-  }, [auto, index, first?.at]);
+  }, [auto, index, first?.at, summary, isPaperOnly]);
+
   async function submit(selection = value) {
-    if (busy || asking || !selection.trim()) return;
+    if (isPaperOnly || recording || busy || asking || !selection.trim()) return;
     stop();
     setBusy(true);
     try {
@@ -397,7 +530,33 @@ export function Study({
         return;
       }
       localStorage.removeItem(key);
-      setReply("reply" in answer ? answer : null);
+      if ("reply" in answer) {
+        setLocalAttempts((prev) => ({ ...prev, [index]: answer.reply }));
+        if (answer.answer || answer.explanation) {
+          setLocalAnswers((prev) => ({
+            ...prev,
+            [index]: {
+              answer: answer.answer,
+              explanation: answer.explanation,
+            },
+          }));
+        }
+      } else if (correcting) {
+        const base =
+          first ??
+          ({
+            value: selection,
+            correct: false,
+            help: !!hint,
+            at: Date.now(),
+          } satisfies Task["progress"][number]);
+        const updated = {
+          ...base,
+          correction: { value: selection, at: Date.now() },
+        };
+        setLocalAttempts((prev) => ({ ...prev, [index]: updated }));
+        setRetry(false);
+      }
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -405,44 +564,332 @@ export function Study({
       setBusy(false);
     }
   }
-  function next() {
-    if (correctionIndex !== undefined || index === task.items.length - 1) {
-      exit();
-      return;
-    }
-    setIndex(index + 1);
-    setValue("");
-    setReply(null);
-    setRetry(false);
+
+  function goQuestion(target: number, startCorrection = false) {
+    stop();
+    setSummary(false);
+    setIndex(target);
+    setRetry(startCorrection);
     setError("");
   }
-  const done = correcting ? undefined : first || reply?.reply;
-  const autoAdvance = !!(item.options && reply?.reply?.correct && !correcting);
+
+  function openSummary() {
+    stop();
+    setRetry(false);
+    setFromSummary(false);
+    setError("");
+    setSummary(true);
+  }
+
+  function next() {
+    if (correctionIndex !== undefined) {
+      leaveStudy();
+      return;
+    }
+    if (fromSummary) {
+      const nextPending = task.items.findIndex(
+        (_, i) => i !== index && needsCorrection(attempts[i]),
+      );
+      if (nextPending >= 0) {
+        goQuestion(nextPending, true);
+      } else {
+        openSummary();
+      }
+      return;
+    }
+    if (index >= task.items.length - 1 || allAnswered) {
+      openSummary();
+      return;
+    }
+    const nextUnread = attempts.findIndex((a, i) => i > index && !a);
+    goQuestion(nextUnread >= 0 ? nextUnread : index + 1, false);
+  }
+
+  const done = correcting ? undefined : first;
+  const justAnsweredRight = Boolean(
+    item?.options &&
+    !correcting &&
+    localAttempts[index]?.correct &&
+    !task.progress[index]?.correction,
+  );
+  const autoAdvance = Boolean(
+    justAnsweredRight && !fromSummary && correctionIndex === undefined,
+  );
+
   useEffect(() => {
-    if (busy || (!autoAdvance && !(continuous && done?.correction))) return;
+    if (busy || summary) return;
+    if (!autoAdvance && !(continuous && done?.correction)) return;
     const timer = setTimeout(() => {
       if (continuous) onCorrected();
       else next();
     }, 450);
     return () => clearTimeout(timer);
-  }, [busy, index, autoAdvance, continuous, done?.correction?.at]);
-  const math =
-    item.subject === "数学" ||
-    task.kind === "oral" ||
-    item.unit.startsWith("cnm");
+  }, [busy, summary, index, autoAdvance, continuous, done?.correction?.at]);
+
+  if (isPaperOnly) {
+    return (
+      <section className="study stack study-summary">
+        <div className="status-banner paper" role="status">
+          <Printer size={26} />
+          <div>
+            <strong>{task.title} · 待纸面完成</strong>
+            <p>
+              这是一份 A4 纸质巩固卷（共 {task.items.length}{" "}
+              题），不允许在屏幕上在线作答。请在打印好的纸卷上完成后交给家长拍照核对。
+            </p>
+          </div>
+        </div>
+        <button className="primary" onClick={leaveStudy}>
+          <ArrowLeft />
+          回今日清单
+        </button>
+      </section>
+    );
+  }
+
+  const todayKey = localDay(Date.now());
+  const firstRightCount = attempts.filter((a) => a?.correct).length;
+  const correctedCount = attempts.filter(
+    (a) => a && !a.correct && !!a.correction,
+  ).length;
+  const pendingItems = task.items.flatMap((q, i) =>
+    needsCorrection(attempts[i])
+      ? [{ index: i, item: q, attempt: attempts[i]! }]
+      : [],
+  );
+  const hasCrossDay =
+    task.day !== todayKey ||
+    attempts.some((a) => a && localDay(a.at) !== todayKey);
+
+  if (summary) {
+    return (
+      <section className="study stack study-summary">
+        <div className="line">
+          <button className="soft" onClick={leaveStudy}>
+            <ArrowLeft />
+            回今日清单
+          </button>
+          <span className="row">
+            {selfTask && <span className="task-badge self">自选练习</span>}
+            {hasCrossDay && (
+              <span className="task-badge crossday">跨天完成</span>
+            )}
+            <span className="muted">
+              <Clock3
+                size={15}
+                style={{ display: "inline", verticalAlign: "-2px" }}
+              />{" "}
+              本次用时 {formatDuration(sessionSeconds)}
+            </span>
+          </span>
+        </div>
+
+        <div
+          className={
+            "summary-hero stack" + (pendingItems.length ? " has-pending" : "")
+          }
+          role="status"
+        >
+          <h2>
+            {pendingItems.length ? <Target /> : <CheckCircle2 />}
+            {task.title} · 本组完成小结
+          </h2>
+          <p>
+            {pendingItems.length
+              ? `全部 ${task.items.length} 题已作答，还有 ${pendingItems.length} 道错题可以马上订正。`
+              : correctedCount > 0
+                ? `全部 ${task.items.length} 题已完成，首答错题也都订正通过啦！`
+                : `全部 ${task.items.length} 题一次答对，做得真扎实！`}
+          </p>
+        </div>
+
+        <div className="summary-metrics" aria-label="作答统计汇总">
+          <div>
+            <strong>{firstRightCount}</strong>
+            <small>首答答对</small>
+          </div>
+          <div className="metric-corrected">
+            <strong>{correctedCount}</strong>
+            <small>已订正</small>
+          </div>
+          <div className="metric-pending">
+            <strong>{pendingItems.length}</strong>
+            <small>待订正</small>
+          </div>
+        </div>
+
+        <div className="summary-actions">
+          {pendingItems.length > 0 ? (
+            <>
+              <button
+                className="primary"
+                onClick={() => {
+                  setFromSummary(true);
+                  goQuestion(pendingItems[0].index, true);
+                }}
+              >
+                <Target />
+                现在订正（{pendingItems.length} 题）
+              </button>
+              <button className="soft" onClick={leaveStudy}>
+                先回今日清单
+              </button>
+            </>
+          ) : (
+            <button className="primary" onClick={leaveStudy}>
+              <CheckCircle2 />
+              返回今日清单
+            </button>
+          )}
+        </div>
+
+        <div className="summary-list" aria-label="逐题作答明细">
+          {task.items.map((q, i) => {
+            const a = attempts[i];
+            const waiting = needsCorrection(a);
+            const solved = Boolean(a?.correct || a?.correction);
+            const wordText =
+              q.dictation && solved
+                ? `（${a?.correction?.value || q.answer || a?.value || ""}）`
+                : "";
+            return (
+              <div className="summary-row" key={i}>
+                <div>
+                  <b>
+                    第 {i + 1} 题 · {q.stem}
+                    {wordText}
+                  </b>
+                  {a && (
+                    <small>
+                      {a.correct
+                        ? `首答「${a.value}」· 首答正确${a.help ? "（用过提示）" : ""}`
+                        : a.correction
+                          ? `首答「${a.value}」→ 已订正「${a.correction.value}」`
+                          : `首答「${a.value}」· 待订正`}
+                      {localDay(a.at) !== todayKey &&
+                        ` · ${localDay(a.at)} 作答`}
+                    </small>
+                  )}
+                </div>
+                {waiting ? (
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      setFromSummary(true);
+                      goQuestion(i, true);
+                    }}
+                  >
+                    <Target size={18} />
+                    去订正
+                  </button>
+                ) : (
+                  <span className="task-badge done">
+                    {a?.correct ? "首答正确" : "已订正"}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
   const shownValue = done?.correction?.value || done?.value || value;
+  const answerText = localAnswers[index]?.answer || item.answer;
+  const explanationText = localAnswers[index]?.explanation || item.explanation;
+  const showWrongGuide = needsCorrection(done) || correcting;
+  const showDictationGuide = !showWrongGuide && !done && !!item.dictation;
+  const showFirstGuide =
+    !showWrongGuide &&
+    !done &&
+    !item.dictation &&
+    index === 0 &&
+    correctionIndex === undefined;
+
   return (
     <section className={"study stack " + (math ? "math-study" : "")}>
       <div className="line">
-        <button className="soft" onClick={exit}>
+        <button
+          className="soft"
+          onClick={fromSummary ? openSummary : leaveStudy}
+        >
           <ArrowLeft />
-          {correctionIndex !== undefined ? "回错题再练" : "回清单"}
+          {fromSummary
+            ? "回本组小结"
+            : correctionIndex !== undefined
+              ? "回错题再练"
+              : "回清单"}
         </button>
-        <span>
-          {index + 1} / {task.items.length}
-        </span>
+        <div className="row">
+          {selfTask && <span className="task-badge self">自选</span>}
+          {task.day !== todayKey && (
+            <span className="task-badge crossday">上次续做 · {task.day}</span>
+          )}
+          <span>
+            第 {index + 1} / {task.items.length} 题
+          </span>
+        </div>
       </div>
-      <Track value={index + Number(!!done)} total={task.items.length} />
+
+      {earlyReader ? (
+        <progress
+          aria-label="答题进度"
+          value={answeredCount}
+          max={task.items.length}
+        />
+      ) : (
+        <Track value={answeredCount} total={task.items.length} />
+      )}
+
+      {correctionIndex === undefined && task.items.length > 1 && (
+        <div className="question-steps" role="navigation" aria-label="题目进度">
+          {task.items.map((_, i) => {
+            const a = attempts[i];
+            const locked = i > unlockedIndex;
+            const wrong = needsCorrection(a);
+            const solved = Boolean(a?.correct || a?.correction);
+            return (
+              <button
+                key={i}
+                type="button"
+                disabled={locked || busy}
+                aria-current={i === index ? "step" : undefined}
+                className={wrong ? "step-wrong" : solved ? "step-done" : ""}
+                onClick={() => {
+                  setFromSummary(false);
+                  goQuestion(i, false);
+                }}
+              >
+                {i + 1}
+                {wrong ? " · 待订正" : solved ? " ✓" : ""}
+              </button>
+            );
+          })}
+          {allAnswered && (
+            <button type="button" className="soft" onClick={openSummary}>
+              完成小结
+            </button>
+          )}
+        </div>
+      )}
+
+      {showWrongGuide && (
+        <Guide child={task.child} step="wrong">
+          想一想哪一步算错了，也可以请小芽帮忙。
+        </Guide>
+      )}
+      {showDictationGuide && (
+        <Guide child={task.child} step="dictation">
+          先点「听一听」播放字词，听不清可以重听或调慢间隔，写好后再提交。
+        </Guide>
+      )}
+      {showFirstGuide && (
+        <Guide child={task.child} step="firstQuestion">
+          点「读题」听一听。遇到难题可以问小芽。
+        </Guide>
+      )}
+
       <div className="study-panels">
         <div className="prompt-area stack">
           <h2>{task.title}</h2>
@@ -456,10 +903,16 @@ export function Study({
               />
             )}
             {correcting && (
-              <p className="muted">上次填了「{first?.value}」，再试一次吧。</p>
+              <p className="muted">
+                上次填了「{first?.value}」，换个思路再试一次吧。
+              </p>
             )}
             <div className="row">
-              <button className="soft" onClick={() => play("read")}>
+              <button
+                className="soft"
+                disabled={recording}
+                onClick={() => play("read")}
+              >
                 {speaking === "read" ? (
                   loading ? (
                     <LoaderCircle className="animate-spin" />
@@ -477,7 +930,7 @@ export function Study({
               </button>
             </div>
           </div>
-          {item.dictation && !done && (
+          {item.dictation && (!done || needsCorrection(done)) && (
             <div className="dictation-controls row">
               <label>
                 每词朗读
@@ -527,10 +980,12 @@ export function Study({
           {math && (
             <Scratch
               key={index}
-              defaultOpen={window.matchMedia("(min-width: 768px)").matches}
+              defaultOpen={
+                !earlyReader && window.matchMedia("(min-width: 768px)").matches
+              }
               inspectBusy={inspectBusy}
               onInspect={
-                tutor && !done && !item.dictation
+                tutor && (!done || needsCorrection(done)) && !item.dictation
                   ? (image) => {
                       setLocalQuestion("");
                       setScratch({ key, image });
@@ -547,42 +1002,122 @@ export function Study({
                 "options" + (needsCorrection(done) ? " unanswered" : "")
               }
             >
-              {item.options.map((o) => (
-                <button
-                  key={o}
-                  className={
-                    done && shownValue === o
-                      ? needsCorrection(done)
-                        ? "wrong"
-                        : "right"
-                      : ""
-                  }
-                  disabled={!!done || busy || asking}
-                  aria-pressed={shownValue === o}
-                  onClick={() => {
-                    fill(o);
-                    if (!correcting) void submit(o);
-                  }}
-                >
-                  {done && shownValue === o && !needsCorrection(done) && (
-                    <CheckCircle2 />
-                  )}
-                  {o}
-                </button>
-              ))}
+              {item.options.map((o) => {
+                const wasFirstWrong = correcting && first?.value === o;
+                return (
+                  <button
+                    key={o}
+                    className={
+                      done && shownValue === o
+                        ? needsCorrection(done)
+                          ? "wrong"
+                          : "right"
+                        : wasFirstWrong
+                          ? "wrong"
+                          : ""
+                    }
+                    disabled={!!done || busy || asking}
+                    aria-pressed={shownValue === o}
+                    onClick={() => {
+                      fill(o);
+                      if (!correcting) void submit(o);
+                    }}
+                  >
+                    {done && shownValue === o && !needsCorrection(done) && (
+                      <CheckCircle2 />
+                    )}
+                    {o}
+                  </button>
+                );
+              })}
             </div>
           ) : (
             <input
               aria-label="我的答案"
-              placeholder="在这里填答案"
+              placeholder={
+                correcting ? "在这里填写订正后的答案" : "在这里填答案"
+              }
               value={shownValue}
               maxLength={80}
-              disabled={!!done}
-              onChange={(e) => fill(e.target.value)}
+              disabled={!!done || recording}
+              onChange={(e) => {
+                setSpokenKey("");
+                fill(e.target.value);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) submit();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                  void submit();
               }}
             />
+          )}
+          {earlyReader && !item.options && !item.dictation && !done && (
+            <div className="stack oral-answer">
+              {!voice.unavailableReason && (
+                <div className="row">
+                  <button
+                    type="button"
+                    className={voice.listening ? "primary" : "soft"}
+                    disabled={busy || voice.busy || asking}
+                    onClick={() => {
+                      if (voice.listening) return voice.stop();
+                      stop();
+                      setError("");
+                      void voice.start();
+                    }}
+                  >
+                    {voice.listening ? (
+                      <Square />
+                    ) : voice.busy ? (
+                      <LoaderCircle className="animate-spin" />
+                    ) : (
+                      <Mic />
+                    )}
+                    {voice.listening
+                      ? "说好了"
+                      : voice.busy
+                        ? "等一下…"
+                        : spokenKey === key
+                          ? "再说一次"
+                          : "说答案"}
+                  </button>
+                  {recording && (
+                    <button
+                      type="button"
+                      className="soft"
+                      onClick={voice.cancel}
+                    >
+                      取消
+                    </button>
+                  )}
+                  {!recording &&
+                    spokenKey === key &&
+                    window.speechSynthesis && (
+                      <button
+                        type="button"
+                        className="soft"
+                        onClick={() => {
+                          stop();
+                          speechSynthesis.cancel();
+                          const readback = new SpeechSynthesisUtterance(value);
+                          readback.lang = "zh-CN";
+                          readback.rate = 0.8;
+                          speechSynthesis.speak(readback);
+                        }}
+                      >
+                        <Volume2 />
+                        听答案
+                      </button>
+                    )}
+                </div>
+              )}
+              {voice.listening && <p role="status">我在听，慢慢说。</p>}
+              {!recording && spokenKey === key && (
+                <p role="status">我听到的是「{value}」，对吗？</p>
+              )}
+              {(voice.error || voice.unavailableReason) && (
+                <p role="alert">暂时听不清，试试写下来吧。</p>
+              )}
+            </div>
           )}
           {error && <p role="alert">{error}</p>}
           {done ? (
@@ -592,20 +1127,22 @@ export function Study({
                 className={done.correct || done.correction ? "success" : "tip"}
               >
                 {done.correction
-                  ? "订正好了！"
+                  ? `订正好了！（首答「${done.value}」→ 订正「${done.correction.value}」）`
                   : done.correct
                     ? "答对了！"
                     : item.dictation
-                      ? "再听一遍，想想字的样子。"
+                      ? `刚才写了「${done.value}」，再听一遍想想字形吧。`
                       : math
-                        ? "再看看运算符号，从哪一步算起呢？"
-                        : "把词放回原句，再读一遍吧。"}
+                        ? /[＋+－×÷*/-]/.test(item.stem)
+                          ? `刚才填了「${done.value}」，再看看运算符号，从哪一步算起呢？`
+                          : `刚才填了「${done.value}」。再读一遍，题目要你求什么？`
+                        : `刚才选了「${done.value}」，把词放回原句再读一遍吧。`}
               </p>
               {needsCorrection(done) && (
                 <button
                   className="primary"
                   onClick={() => {
-                    setValue(localStorage.getItem(key + "-correction") || "");
+                    setError("");
                     setRetry(true);
                   }}
                 >
@@ -613,13 +1150,13 @@ export function Study({
                   订正这道题
                 </button>
               )}
-              {(done.correct || done.correction) && (
-                <details>
-                  <summary>对照答案</summary>
-                  {reply?.answer || item.answer}　
-                  {reply?.explanation || item.explanation}
-                </details>
-              )}
+              {(done.correct || done.correction) &&
+                (answerText || explanationText) && (
+                  <details>
+                    <summary>对照答案</summary>
+                    {answerText}　{explanationText}
+                  </details>
+                )}
               {!autoAdvance && !continuous && (
                 <button
                   className={needsCorrection(done) ? "soft" : "primary"}
@@ -627,26 +1164,51 @@ export function Study({
                 >
                   {correctionIndex !== undefined
                     ? "回到错题再练"
-                    : index + 1 === task.items.length
-                      ? "完成练习"
-                      : "下一题"}
+                    : fromSummary
+                      ? pendingItems.some((p) => p.index !== index)
+                        ? "继续订正下一道错题"
+                        : "返回完成小结"
+                      : index + 1 >= task.items.length || allAnswered
+                        ? needsCorrection(done)
+                          ? "先看完成小结"
+                          : "查看完成小结"
+                        : needsCorrection(done)
+                          ? "先做下一题"
+                          : "下一题"}
                   <ChevronRight />
                 </button>
               )}
             </>
           ) : (
             (!item.options || correcting) && (
-              <button
-                className="primary"
-                disabled={!value.trim() || busy || asking}
-                onClick={() => submit()}
-              >
-                {correcting ? "提交订正" : "我答好了"}
-                <ChevronRight />
-              </button>
+              <div className="row">
+                <button
+                  className="primary"
+                  style={{ flex: 1 }}
+                  disabled={!value.trim() || busy || asking || recording}
+                  onClick={() => void submit()}
+                >
+                  {correcting ? "提交订正" : "我答好了"}
+                  <ChevronRight />
+                </button>
+                {correcting && correctionIndex === undefined && (
+                  <button
+                    type="button"
+                    className="soft"
+                    disabled={busy}
+                    onClick={() => {
+                      setRetry(false);
+                      setError("");
+                      if (fromSummary) openSummary();
+                    }}
+                  >
+                    {fromSummary ? "回小结" : "稍后订正"}
+                  </button>
+                )}
+              </div>
             )
           )}
-          {!item.dictation && !done && (
+          {!item.dictation && (!done || needsCorrection(done)) && (
             <section className="coach">
               <h2>
                 <Lightbulb size={19} />
@@ -668,7 +1230,7 @@ export function Study({
                   }}
                 />
               ) : (
-                <>
+                <div className="local-hints">
                   {tutor && (
                     <button
                       className="link"
@@ -719,7 +1281,7 @@ export function Study({
                     </div>
                   )}
                   {hint?.ones && <TenFrame key={key} ones={hint.ones} />}
-                </>
+                </div>
               )}
             </section>
           )}
@@ -730,7 +1292,6 @@ export function Study({
 }
 
 export function ChildHome({
-  correctCount,
   child,
   tasks,
   today,
@@ -747,118 +1308,375 @@ export function ChildHome({
   elapsed: number;
   start: (s: string) => void;
   pending: number;
-  correctCount: number;
   due: number;
 }) {
-  const visible = tasks.filter((t) => t.day === today || !completed(t));
-  const resume = visible.find(
-    (t) => (t.solvedCount || t.progress.length) && !completed(t),
+  const { navigate } = useView();
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const myTasks = tasks.filter((t) => t.child === child.id);
+  const visible = myTasks.filter((t) => t.day === today || !completed(t));
+  const paperTasks = visible.filter((t) => t.kind === "print");
+  const gradedPaperTasks = visible.filter((t) => t.kind === "paper");
+  const screenTasks = visible.filter(
+    (t) => t.kind !== "print" && t.kind !== "paper",
   );
-  const done = visible.filter(completed).length;
+
+  const hasProgress = (t: Task) =>
+    Boolean(
+      t.started ||
+      t.solvedCount ||
+      t.progress.length ||
+      localStorage.getItem(t.id + "-0"),
+    );
+
+  const unfinishedScreen = screenTasks.filter((t) => !completed(t));
+  const unfinishedParent = unfinishedScreen.filter((t) => !t.self);
+  const resume =
+    unfinishedParent.find((t) => hasProgress(t) || t.day !== today) ??
+    unfinishedScreen.find((t) => hasProgress(t) || t.day !== today);
+  const spotlight = resume ?? unfinishedParent[0] ?? unfinishedScreen[0];
+  const doneScreenCount = screenTasks.filter(completed).length;
+
+  const usedMin = Math.floor(elapsed / 60);
+  const remainSec = Math.max(0, child.minutes * 60 - elapsed);
+  const nearLimit = remainSec > 0 && remainSec <= 180;
+
+  function launchSelf(kind: "oral" | "dictation" | "challenge") {
+    start(kind);
+  }
+
+  const displayedScreenTasks = showAllTasks
+    ? screenTasks
+    : screenTasks.slice(0, 4);
+
   return (
     <div className="child stack">
       <div className="line">
         <div>
           <h1>你好，{child.name}！</h1>
           <p className="muted">
-            {gradeName(child)} · 已用 {Math.floor(elapsed / 60)} /{" "}
-            {child.minutes} 分钟
+            {gradeName(child)} · 今日已用 {usedMin} / {child.minutes} 分钟
+            {nearLimit &&
+              ` · 还有约 ${Math.max(1, Math.ceil(remainSec / 60))} 分钟护眼休息`}
           </p>
         </div>
-        <span className="pill amber">
+        <span
+          className={"pill time-pill " + (nearLimit ? "near-limit" : "amber")}
+        >
           <Star />
-          {child.starsCount} 颗星 · 答对 {correctCount} 题
+          累计 {child.starsCount} 颗星
         </span>
       </div>
-      <div className="sheet stack checklist">
+
+      <Guide child={child.id} step="childHome">
+        {spotlight ? "我们一起做第一题吧！" : "想练一练吗？可以自己选一项。"}
+      </Guide>
+
+      <section className="sheet stack checklist" aria-label="今日伴学清单">
         <div className="line">
           <h2>
             <BookOpen />
             今日伴学清单
           </h2>
           <b>
-            {done} / {visible.length}
+            {screenTasks.length
+              ? `${doneScreenCount} / ${screenTasks.length}`
+              : paperTasks.length
+                ? `纸卷 ${paperTasks.length} 份`
+                : "暂无任务"}
           </b>
         </div>
-        <progress value={done} max={visible.length || 1} />
-        {resume && (
-          <button className="primary honey" onClick={() => open(resume.id)}>
-            <Play />
-            接着上次 · {resume.title}
+
+        {screenTasks.length > 0 && (
+          <progress
+            aria-label="今日屏幕练习进度"
+            value={doneScreenCount}
+            max={screenTasks.length}
+          />
+        )}
+
+        {spotlight ? (
+          <div className="child-spotlight stack">
+            <div>
+              <div className="row">
+                <span className="task-badge pending">
+                  {resume
+                    ? spotlight.day !== today
+                      ? `继续上次（${spotlight.day}）`
+                      : "继续练习"
+                    : "第一项练习"}
+                </span>
+                {spotlight.self && (
+                  <span className="task-badge self">自选</span>
+                )}
+              </div>
+              <h3>{spotlight.title}</h3>
+              <p className="muted">
+                {labels[spotlight.kind]} ·{" "}
+                {hasProgress(spotlight)
+                  ? `已完成 ${spotlight.solvedCount ?? spotlight.progress.length} / ${spotlight.items.length} 题`
+                  : `共 ${spotlight.items.length} 题`}
+              </p>
+            </div>
+            <button
+              className="primary honey"
+              onClick={() => open(spotlight.id)}
+            >
+              <Play />
+              {resume
+                ? "接着做 · " + spotlight.title
+                : "开始第一项 · " + spotlight.title}
+            </button>
+          </div>
+        ) : screenTasks.length > 0 ? (
+          <div className="status-banner done" role="status">
+            <CheckCircle2 size={26} />
+            <div>
+              <strong>今天的屏幕练习全部完成啦！</strong>
+              <p>
+                {pending > 0
+                  ? `还有 ${pending} 道错题待订正，订正完记得看看远处休息眼睛。`
+                  : paperTasks.some((t) => !completed(t))
+                    ? `还有 ${paperTasks.filter((t) => !completed(t)).length} 份纸质巩固卷请在纸面完成。`
+                    : "已经完成今天的练习，去喝口水、看看远处休息一下吧。"}
+              </p>
+            </div>
+          </div>
+        ) : paperTasks.length > 0 ? (
+          <div className="status-banner paper" role="status">
+            <Printer size={26} />
+            <div>
+              <strong>今天有 {paperTasks.length} 份纸质巩固卷待纸面完成</strong>
+              <p>
+                纸质巩固卷不在屏幕上作答，请在打印好的纸卷上写完后交给家长拍照核对。
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="status-banner" role="status">
+            <BookOpen size={24} />
+            <div>
+              <strong>今天还没有家长安排的练习</strong>
+              <p>
+                可以先休息一下，或者在下方「自选本册练习」里挑一项自己练 3
+                分钟。
+              </p>
+            </div>
+          </div>
+        )}
+
+        {displayedScreenTasks.map((t) => {
+          const isDone = completed(t);
+          const wrongIdx = t.progress.findIndex(needsCorrection);
+          const wrongCount = t.progress.filter(needsCorrection).length;
+          const self = t.self;
+          const solved = t.solvedCount ?? t.progress.length;
+          return (
+            <button
+              className="child-row"
+              key={t.id}
+              disabled={isDone && wrongIdx < 0}
+              onClick={() =>
+                isDone && wrongIdx >= 0
+                  ? navigate(`correct:${t.id}:${wrongIdx}`)
+                  : open(t.id)
+              }
+            >
+              {isDone && wrongIdx < 0 ? (
+                <CheckCircle2 />
+              ) : wrongIdx >= 0 && isDone ? (
+                <Target />
+              ) : t.kind === "dictation" ? (
+                <Headphones />
+              ) : (
+                <BookOpen />
+              )}
+              <span>
+                <span className="pick-title">
+                  {t.title}
+                  {self && <span className="task-badge self">自选</span>}
+                  {t.day !== today && !isDone && (
+                    <span className="task-badge crossday">{t.day} 续做</span>
+                  )}
+                </span>
+                <small>
+                  {labels[t.kind]} · {solved}/{t.items.length} 题
+                  {wrongCount > 0 && ` · ${wrongCount} 题待订正`}
+                </small>
+              </span>
+              <b>
+                {isDone
+                  ? wrongIdx >= 0
+                    ? "去订正"
+                    : "已完成"
+                  : hasProgress(t)
+                    ? "继续"
+                    : "去完成"}
+              </b>
+            </button>
+          );
+        })}
+
+        {screenTasks.length > 4 && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => setShowAllTasks((v) => !v)}
+          >
+            {showAllTasks
+              ? "收起部分任务"
+              : `查看其余 ${screenTasks.length - 4} 项任务`}
           </button>
         )}
-        {!visible.length && <p>今天还没有任务。先休息一下吧。</p>}
-        {visible.map((t) => (
-          <button
-            className="child-row"
-            key={t.id}
-            disabled={completed(t)}
-            onClick={() => open(t.id)}
-          >
-            {completed(t) ? (
+
+        {paperTasks.map((t) => {
+          const paperDone = completed(t);
+          const paperLabel = paperDone
+            ? "纸卷已核对"
+            : t.paperStatus === "partial"
+              ? "家长核对中"
+              : "待纸面完成";
+          return (
+            <div
+              className="paper-task-row"
+              key={t.id}
+              role="note"
+              aria-label={`${t.title}，纸质巩固卷，${paperLabel}`}
+            >
+              <Printer />
+              <span>
+                <b>{t.title}</b>
+                <small>
+                  纸质巩固卷 · 共 {t.items.length} 题
+                  {t.day !== today && ` · ${t.day}`} ·{" "}
+                  {paperDone
+                    ? "家长已完成纸卷核对"
+                    : t.paperStatus === "partial"
+                      ? "已回传原卷，等待家长核对剩余题目"
+                      : "请在打印纸面完成，不支持在线作答"}
+                </small>
+              </span>
+              <span className={"task-badge " + (paperDone ? "done" : "paper")}>
+                {paperLabel}
+              </span>
+            </div>
+          );
+        })}
+
+        {gradedPaperTasks.map((t) => {
+          const wrongIdx = t.progress.findIndex(needsCorrection);
+          const wrongCount = t.progress.filter(needsCorrection).length;
+          return wrongIdx >= 0 ? (
+            <button
+              className="child-row"
+              key={t.id}
+              onClick={() => navigate(`correct:${t.id}:${wrongIdx}`)}
+            >
+              <Target />
+              <span>
+                {t.title}
+                <small>纸面批改记录 · {wrongCount} 道错题可在线订正</small>
+              </span>
+              <b>去订正</b>
+            </button>
+          ) : (
+            <div className="paper-task-row" key={t.id} role="note">
               <CheckCircle2 />
-            ) : t.kind === "dictation" ? (
-              <Headphones />
-            ) : (
-              <BookOpen />
+              <span>
+                <b>{t.title}</b>
+                <small>纸面批改记录 · 共 {t.items.length} 题均已通过</small>
+              </span>
+              <span className="task-badge done">已核对</span>
+            </div>
+          );
+        })}
+
+        {(pending > 0 || due > 0) && (
+          <div className="followup-strip">
+            {pending > 0 && (
+              <button className="followup-btn" onClick={() => start("mistake")}>
+                <Target />
+                <span>
+                  <b>错题订正</b>
+                  <small>{pending} 道题待订正</small>
+                </span>
+                <ChevronRight />
+              </button>
             )}
-            <span>
-              {t.title}
-              <small>
-                {labels[t.kind]} · {t.solvedCount ?? t.progress.length}/
-                {t.items.length} 题
-              </small>
-            </span>
-            <b>{completed(t) ? "已完成" : "去完成"}</b>
-          </button>
-        ))}
-      </div>
-      {due > 0 && (
-        <button className="child-row" onClick={() => start("growth")}>
-          <Star />
-          <span>今天可以复习 {due} 项</span>去看看
-          <ChevronRight />
-        </button>
-      )}
-      <div className="grid grid-cols-2 gap-4">
-        {(
-          [
+            {due > 0 && (
+              <button className="followup-btn" onClick={() => start("growth")}>
+                <Star />
+                <span>
+                  <b>今日到期复习</b>
+                  <small>可巩固 {due} 项知识点</small>
+                </span>
+                <ChevronRight />
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      <DrillLinks childId={child.id} />
+      <section className="sheet stack self-section" aria-label="自选本册练习">
+        <div className="line">
+          <h2>
+            <Puzzle />
+            自选本册练习
+          </h2>
+          <span className="pill">自由加练</span>
+        </div>
+        <p className="muted">
+          {spotlight
+            ? "建议先完成上方今日伴学清单；完成后可按兴趣自由选练。"
+            : "自选练习区别于家长派单，选一项约 3 分钟。"}
+        </p>
+        <div className="self-grid">
+          {(
             [
-              "mistake",
-              "错题再练",
-              pending ? pending + " 道题等你订正" : "看看订正过的题",
-              Target,
-              "red",
-            ],
-            ["dictation", "听写小助手", "听一听，写一写", Headphones, "purple"],
-            ["oral", "口算热身", "练习本册计算", Calculator, "blue"],
-            ["challenge", "语文专项", "拼音、字词和阅读", Puzzle, "sage"],
-          ] as const
-        ).map(([kind, title, caption, Icon, color]) => (
-          <button
-            key={kind}
-            className={"activity " + color}
-            onClick={() => start(kind)}
-          >
-            <Icon />
-            <span>
-              {title}
-              <small>{caption}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-      <button
-        className="activity sage poem-entry"
-        onClick={() => start("poems")}
-      >
-        <BookOpen />
-        <span>
-          古诗抽背<small>语音背诵 · 诗句接龙</small>
-        </span>
-        <ChevronRight />
-      </button>
-      <DrillLinks />
+              ["oral", "口算热身", "本册计算 3 题", Calculator, "blue"],
+              ["dictation", "听写小助手", "自选课文听写", Headphones, "purple"],
+              ["challenge", "语文专项", "字词句与阅读", BookOpen, "sage"],
+            ] as const
+          ).map(([kind, title, caption, Icon, color]) => (
+            <button
+              key={kind}
+              className={"self-card " + color}
+              onClick={() => launchSelf(kind)}
+            >
+              <Icon />
+              <span>
+                {title}
+                <small>{caption}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+        <details className="more-self">
+          <summary>古诗抽背 · 错题回顾</summary>
+          <div className="more-self-body stack">
+            <div className="followup-strip">
+              <button className="followup-btn" onClick={() => start("poems")}>
+                <BookOpen />
+                <span>
+                  <b>古诗抽背</b>
+                  <small>语音背诵 · 诗句接龙</small>
+                </span>
+                <ChevronRight />
+              </button>
+              <button className="followup-btn" onClick={() => start("mistake")}>
+                <Target />
+                <span>
+                  <b>错题再练</b>
+                  <small>
+                    {pending ? `${pending} 道题待订正` : "回顾订正过的题"}
+                  </small>
+                </span>
+                <ChevronRight />
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
     </div>
   );
 }

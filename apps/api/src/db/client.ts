@@ -39,7 +39,7 @@ export function database(filename: string) {
     syncHistory(db);
     if (!db.prepare("SELECT 1 FROM children").get()) {
       db.prepare(
-        "INSERT INTO children(id,name,grade,term,minutes,interests) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO children(id,name,grade,term,minutes,interests,needs_confirmation) VALUES(?,?,?,?,?,?,1)",
       ).run(randomUUID(), "小禾", 2, "上", 15, "");
     }
     for (const p of db

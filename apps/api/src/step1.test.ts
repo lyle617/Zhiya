@@ -306,6 +306,47 @@ test("批量配对题干答案去重、错题重试与跨孩子隔离", async (t
     403,
   );
 });
+test("钓鱼和星际闯关派单保留玩法，孩子重开可接着做", async (t) => {
+  const { request } = fixture(t);
+  const child = (await (await request("state", {})).json()).childId;
+  const modes = ["fishing", "space_launch"];
+  const type = "math.calc_choice";
+  const items = modes.map((gameMode) => ({
+    kind: "interactive_drill",
+    pluginType: type,
+    unit: type,
+    mode: "bank",
+    count: 4,
+    gameMode,
+  }));
+  const sent = await request("plan", {
+    child,
+    key: crypto.randomUUID(),
+    items,
+  });
+  assert.equal(sent.status, 200);
+  const { tasks } = await (await request("state", {})).json();
+  await request("switch", { child });
+  const home = await (await request("state", {})).json();
+  assert.deepEqual(
+    home.tasks.map((task: { gameMode: string }) => task.gameMode).sort(),
+    modes,
+  );
+  for (const task of tasks) {
+    const spec = { type, count: 4, taskId: task.id, seed: 33 };
+    const board = await (await request("drills/batch", spec)).json();
+    const answer = task.items[0].answer;
+    const result = await request("drills/submit", {
+      id: board.items[0].id,
+      answer,
+    });
+    assert.equal((await result.json()).correct, true);
+    const resumed = await (
+      await request("drills/batch", { ...spec, seed: 42 })
+    ).json();
+    assert.equal(resumed.items[0].matched, answer);
+  }
+});
 test("三类派单兴趣推荐、断点恢复、乱序完成与重复提交只记一次星", async (t) => {
   const { request, db } = fixture(t);
   const child = (

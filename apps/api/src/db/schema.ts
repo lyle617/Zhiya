@@ -18,6 +18,7 @@ export const children = sqliteTable("children", {
   starsCount: integer("stars_count").notNull().default(0),
   textbookVersionsJson: text("textbook_versions_json").notNull().default("{}"),
   policyJson: text("policy_json").notNull().default("{}"),
+  needsConfirmation: integer("needs_confirmation").notNull().default(0),
 });
 export const setting = sqliteTable("setting", {
   key: text("key").primaryKey(),
@@ -26,6 +27,7 @@ export const setting = sqliteTable("setting", {
 export const plans = sqliteTable("plans", {
   id: text("id").primaryKey(),
   request: text("request"),
+  taskIds: text("task_ids").notNull().default("[]"),
 });
 export const tasks = sqliteTable(
   "tasks",

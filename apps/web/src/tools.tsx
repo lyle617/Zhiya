@@ -88,7 +88,7 @@ export function PhotoTool({
     canvas.current!.getContext("2d")!.putImageData(pixels, 0, 0);
   }
   const [compare, setCompare] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!ai);
   const [source, setSource] = useState("");
   const [has, setHas] = useState(false);
   const [width, setWidth] = useState(16);
@@ -107,7 +107,7 @@ export function PhotoTool({
         original.current = snapshot();
         setSource(node.toDataURL());
       }
-      setEditing(false);
+      setEditing(!ai);
       changes.current = [];
       setDraft("");
       setHas(true);
@@ -160,6 +160,11 @@ export function PhotoTool({
   return (
     <div className="stack tool-area">
       <h2 className="screen">{erase ? "试卷擦除" : "作文精批"}</h2>
+      {!erase && !ai && (
+        <p className="tip" role="status">
+          AI 识读暂不可用。选好照片后，可以手动填写家长核对稿。
+        </p>
+      )}
       <div className={erase ? "stack" : "photo-layout"}>
         <div className="stack">
           <label className="upload screen">
@@ -355,6 +360,7 @@ export function PhotoTool({
               className="soft"
               disabled={!draft.trim() || busy}
               onClick={async () => {
+                setBusy(true);
                 try {
                   await send("review", {
                     id,
@@ -365,6 +371,8 @@ export function PhotoTool({
                   finish();
                 } catch (e) {
                   setError((e as Error).message);
+                } finally {
+                  setBusy(false);
                 }
               }}
             >
@@ -384,12 +392,14 @@ export function PhotoTool({
 }
 
 export function Receipt({
+  upload,
   name,
   today,
   task,
   remove,
   retry,
 }: {
+  upload: (code: string) => void;
   name: string;
   today: string;
   task: Task;
@@ -416,7 +426,7 @@ export function Receipt({
   });
   return (
     <div className="stack">
-      <div className="line screen">
+      <div className="line screen receipt-controls">
         <div className="segments">
           {["查看回执", "A4 打印预览"].map((label, i) => (
             <button
@@ -428,14 +438,16 @@ export function Receipt({
             </button>
           ))}
         </div>
-        <button
-          className="primary"
-          disabled={preview && (!code.data || code.isFetching || code.isError)}
-          onClick={() => (preview ? window.print() : setPreview(true))}
-        >
-          <Printer />
-          {preview ? "打印题目" : "打印预览"}
-        </button>
+        {preview && (
+          <button
+            className="primary"
+            disabled={!code.data || code.isFetching || code.isError}
+            onClick={() => window.print()}
+          >
+            <Printer />
+            打印题目
+          </button>
+        )}
       </div>
       {preview && (
         <div className="segments screen">
@@ -456,6 +468,25 @@ export function Receipt({
           {code.error.message}
           <button onClick={() => void code.refetch()}>重试</button>
         </p>
+      )}
+      {preview && code.data && (
+        <div className="line tip screen">
+          <span>
+            {task.paperStatus === "graded"
+              ? "已核对并归档"
+              : task.paperStatus === "partial"
+                ? "部分题目已归档，请在学情中继续核对原卷。"
+                : "纸上答完后，拍下整页作业和右上角的卷号。"}
+          </span>
+          {task.paperStatus !== "graded" && task.paperStatus !== "partial" && (
+            <button
+              className="soft"
+              onClick={() => upload(code.data.paperCode)}
+            >
+              拍照回传
+            </button>
+          )}
+        </div>
       )}
       <div className="board preview print-stage" hidden={!preview}>
         <section className={"a4-sheet " + (compact ? "compact" : "large")}>
@@ -566,12 +597,16 @@ export function Receipt({
           ))}
         </div>
       )}
-      {!task.progress.length && !task.started && !task.solvedCount && (
-        <button className="soft screen" onClick={remove}>
-          <Trash2 />
-          撤回任务
-        </button>
-      )}
+      {!task.progress.length &&
+        !task.started &&
+        !task.solvedCount &&
+        task.paperStatus !== "graded" &&
+        task.paperStatus !== "partial" && (
+          <button className="soft screen" onClick={remove}>
+            <Trash2 />
+            撤回任务
+          </button>
+        )}
     </div>
   );
 }
