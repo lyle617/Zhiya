@@ -12,6 +12,7 @@ import { paper } from "./modules/paper.ts";
 import { tutor } from "./modules/tutor.ts";
 import { growth } from "./modules/growth.ts";
 import { drills } from "./modules/drills.ts";
+import { dictation } from "./modules/dictation.ts";
 import { createContext } from "./context.ts";
 import { createRouter, type Env } from "./ai/router.ts";
 import { kb } from "./modules/kb.ts";
@@ -51,6 +52,7 @@ export function createApp(
     .route("/", poemRoutes(ctx))
     .route("/", growth(ctx))
     .route("/", weekly(ctx))
+    .route("/", dictation(ctx))
     .route("/", drills(ctx));
   return {
     app,

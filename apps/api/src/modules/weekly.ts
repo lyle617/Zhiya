@@ -3,9 +3,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { InputError, spec, drillType, drillNames } from "@zhiya/shared";
 import type { Env } from "../middleware/auth.ts";
-import { seed, units, type Services } from "../context.ts";
-import { tracePrerequisiteGap } from "../ai/tutor-agent.ts";
-import type { Attempt } from "../growth.ts";
+import { units, type Services } from "../context.ts";
+import { buildWeeklyReport } from "../weekly-report.ts";
 
 const range = z
   .object({ start: z.iso.date(), end: z.iso.date() })
@@ -44,112 +43,6 @@ const proposal = spec
   .pick({ kind: true, unit: true, count: true, pluginType: true })
   .extend({ reason: prose, count: z.union([z.literal(3), z.literal(4)]) });
 type Suggestion = z.infer<typeof proposal>;
-type Miss = { unit: string; category: string };
-function summarize(
-  db: Services["db"],
-  child: string,
-  start: number,
-  end: number,
-  grade: number,
-) {
-  const errors: Miss[] = [];
-  let first = 0,
-    correct = 0,
-    independent = 0,
-    hinted = 0,
-    corrected = 0;
-  const during = (at: number) => at >= start && at < end;
-  function record(attempt: Attempt, unit: string, category: string) {
-    if (attempt.correction && during(attempt.correction.at)) corrected++;
-    if (!during(attempt.at)) return;
-    first++;
-    if (!attempt.correct) errors.push({ unit, category });
-    else {
-      correct++;
-      if (attempt.help === false) independent++;
-      if (attempt.help) hinted++;
-    }
-  }
-  // 已完成闯关也会写入 tasks，互动题统一从逐题记录取首答。
-  const tasks = db
-    .prepare(
-      `SELECT json_extract(t.items,'$['||a.key||'].unit') unit,a.value,m.error_category FROM tasks t JOIN json_each(t.progress) a LEFT JOIN mistakes m ON m.id=t.id||':'||a.key AND m.child_id=t.child WHERE t.child=? AND t.kind<>'interactive_drill' AND (json_extract(a.value,'$.at') BETWEEN ? AND ? OR json_extract(a.value,'$.correction.at') BETWEEN ? AND ?)`,
-    )
-    .all(child, start, end - 1, start, end - 1);
-  for (const row of tasks)
-    record(
-      JSON.parse(String(row.value)),
-      String(row.unit),
-      String(row.error_category ?? ""),
-    );
-  for (const row of db
-    .prepare(
-      "SELECT plugin_type,started_at,payload_json,result_json FROM drill_rounds WHERE child_id=? AND started_at>=? AND started_at<? AND result_json IS NOT NULL",
-    )
-    .all(child, start, end)) {
-    const payload = JSON.parse(String(row.payload_json)),
-      result = JSON.parse(String(row.result_json));
-    if (payload.retry) {
-      if (result.correct) corrected++;
-      continue;
-    }
-    record(
-      {
-        at: Number(row.started_at),
-        correct: result.correct,
-        help: false,
-        value: "",
-      },
-      String(row.plugin_type),
-      result.errorTag ?? "",
-    );
-  }
-  const poems = db
-    .prepare(
-      "SELECT count(*) n,avg(accuracy) mean FROM poem_recitations WHERE child_id=? AND created_at>=? AND created_at<?",
-    )
-    .get(child, start, end)!;
-  const counts = new Map<string, number>(),
-    categories = new Map<string, number>();
-  for (const { unit, category } of errors) {
-    counts.set(unit, (counts.get(unit) ?? 0) + 1);
-    if (category && category !== "unknown")
-      categories.set(category, (categories.get(category) ?? 0) + 1);
-  }
-  const weak = new Set(counts.keys());
-  if (errors.length) {
-    for (const row of db
-      .prepare(
-        "SELECT DISTINCT node_id FROM mistakes WHERE child_id=? AND node_id IS NOT NULL AND lifecycle_state<>'green_leaf'",
-      )
-      .all(child))
-      weak.add(String(row.node_id));
-  }
-  const method = errors.filter(
-    ({ unit, category }) =>
-      counts.get(unit)! >= 2 ||
-      (categories.get(category) ?? 0) >= 2 ||
-      tracePrerequisiteGap(seed.db, unit, grade).some((row) =>
-        weak.has(String(row.id)),
-      ),
-  ).length;
-  const stats = {
-    first,
-    correct,
-    accuracy: first ? correct / first : 0,
-    independent,
-    hinted,
-    corrected,
-    poemCount: Number(poems.n),
-    poemAverage: Number(poems.mean ?? 0),
-    method,
-    careless: errors.length - method,
-  };
-  return {
-    stats,
-    targets: [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)!),
-  };
-}
 
 export function weekly({ db, provider, authorize }: Services) {
   return new Hono<Env>().post(
@@ -164,13 +57,14 @@ export function weekly({ db, provider, authorize }: Services) {
         .get(cid);
       if (!child) throw new InputError("请选择孩子。");
       const minutesLimit = Number(child.minutes);
-      const { stats, targets } = summarize(
+      const report = buildWeeklyReport(
         db,
         cid,
-        Date.parse(start + "T00:00:00+08:00"),
-        Date.parse(end + "T00:00:00+08:00") + 86400000,
+        start,
+        end,
         Number(child.grade),
       );
+      const { stats, targets, sources, poems, trend, focus } = report;
       const book = units.filter(
         (u) => u.grade === child.grade && u.term === child.term,
       );
@@ -250,42 +144,60 @@ export function weekly({ db, provider, authorize }: Services) {
         return draft;
       }
       const draft = validate(defaults);
-      const local = {
-        highlights: stats.first
-          ? "本周完成 " +
-            stats.first +
-            " 题，独立答对 " +
-            stats.independent +
-            " 题，订正 " +
-            stats.corrected +
-            " 题。"
+      const localHighlights = stats.first
+        ? `本周完成 ${stats.first} 题，首答正确 ${stats.correct} 题（独立答对新题 ${stats.independent} 题${stats.hinted ? `、提示后答对 ${stats.hinted} 题` : ""}${stats.paperUnknownCorrect ? `、纸面答对 ${stats.paperUnknownCorrect} 题独立性待确认` : ""}），订正 ${stats.corrected} 题${stats.pending ? `，还有 ${stats.pending} 题待订正` : ""}。`
+        : stats.crossWeekCorrected
+          ? `本周完成了 ${stats.crossWeekCorrected} 题往周错题的跨周订正。`
           : stats.poemCount
-            ? "本周背诗 " +
-              stats.poemCount +
-              " 次，平均准确率 " +
-              Math.round(stats.poemAverage * 100) +
-              "%。"
-            : "这周还没有作答记录，可以从一次短练习开始。",
-        diagnosis:
-          stats.method + stats.careless
-            ? "有 " +
-              stats.careless +
-              " 次偶发失误可先检查审题，另有 " +
-              stats.method +
-              " 次值得回看解题方法。"
-            : "目前还没有需要集中复习的错题。",
-        advice:
-          "下周先练「" +
-          draft[0].title +
-          "」，做完请孩子说说第一步是怎么想的。",
+            ? `本周背诗 ${stats.poemCount} 次（语音 ${poems.voiceCount} 次、接龙 ${poems.choiceCount} 次），平均准确率 ${Math.round(stats.poemAverage * 100)}%。`
+            : "这周还没有作答或背诵记录，可以从一次短练习开始。";
+      const localDiagnosis = stats.method
+        ? `有 ${stats.method} 次错答在同一知识点或关联前置内容上出现，建议结合原题回看解题第一步。`
+        : stats.wrong === 1
+          ? "本周仅出现 1 次首答失误，暂不直接归因为粗心或方法问题，先对照原题听孩子说说思路。"
+          : stats.wrong > 1
+            ? `本周有 ${stats.wrong} 次分散失误，建议逐题查看原题回执，先不急于定性原因。`
+            : stats.hinted
+              ? `本周没有首答错题，有 ${stats.hinted} 题用过提示，可隔天换新题确认独立完成。`
+              : stats.paperUnknown
+                ? "本周纸笔作答暂无待订正错题，纸面独立性可结合现场观察确认。"
+                : "目前还没有需要集中复习的错题。";
+      const localAdvice =
+        stats.pending > 0 && focus.example
+          ? `今晚先回看「${focus.example.unitTitle}」待订正原题，订正后次日再练「${draft[0].title}」。`
+          : `下一步可先练「${draft[0].title}」，做完请孩子说说第一步是怎么想的。`;
+
+      const local = {
+        highlights: localHighlights,
+        diagnosis: localDiagnosis,
+        advice: localAdvice,
+      };
+      const payload = {
+        range: report.range,
+        stats,
+        sources,
+        poems,
+        trend,
+        focus,
       };
       try {
         if (provider.available("profile_reflect")) {
           const res = await provider.ask(
             "profile_reflect",
-            '给小学家长写30秒学情周报。仅根据匿名统计，每项一句温和具体的白话，禁止心理标签、个人信息、解题答案或方程。仅输出 JSON {"highlights":"亮点","diagnosis":"偶发与方法分析","advice":"下周建议","draft":[{"kind":"sync","unit":"册内课次","count":3,"reason":"理由"}]}。仅可从给定课次或候选草案选择，互动题使用 interactive_drill 和给定 pluginType，题量3或4。',
+            '给小学家长写30秒学情周报。仅根据匿名统计，每项一句温和具体的白话，不要把单次失误直接归因为粗心或方法问题，禁止心理标签、个人信息、解题答案或方程。仅输出 JSON {"highlights":"亮点","diagnosis":"客观观察","advice":"下一步建议","draft":[{"kind":"sync","unit":"册内课次","count":3,"reason":"理由"}]}。仅可从给定课次或候选草案选择，互动题使用 interactive_drill 和给定 pluginType，题量3或4。',
             {
               stats,
+              sources,
+              trend: {
+                previousFirst: trend.previousFirst,
+                previousAccuracy: trend.previousAccuracy,
+                summary: trend.summary,
+              },
+              focus: {
+                kind: focus.kind,
+                headline: focus.headline,
+                evidenceNote: focus.evidenceNote,
+              },
               draft,
               courses: book.map(({ id, title }) => ({ id, title })),
             },
@@ -296,7 +208,7 @@ export function weekly({ db, provider, authorize }: Services) {
             authorize(c.get("token"), null);
             return c.json({
               ...parsed.data,
-              stats,
+              ...payload,
               draft: recommended.length ? recommended : draft,
               via: "ai" as const,
             });
@@ -307,7 +219,7 @@ export function weekly({ db, provider, authorize }: Services) {
         /* 本地汇总始终可用 */
       }
       authorize(c.get("token"), null);
-      return c.json({ ...local, stats, draft, via: "local" as const });
+      return c.json({ ...local, ...payload, draft, via: "local" as const });
     },
   );
 }

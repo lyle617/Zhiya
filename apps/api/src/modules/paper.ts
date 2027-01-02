@@ -25,6 +25,7 @@ import { reviewPhoto } from "../provider.ts";
 import { fingerprint } from "../questions.ts";
 import { basename } from "node:path";
 import { recordAttempt } from "../db/task-history.ts";
+import { paperProgress } from "../paper-progress.ts";
 export function paper({
   db,
   scope,
@@ -125,6 +126,34 @@ export function paper({
           )
           .get(id, child);
         if (!page) throw new InputError("没有找到原卷。");
+        const paperCode = linkedCode(db, child, id);
+        const progress = paperCode
+          ? paperProgress(db, child, paperCode)[0]
+          : undefined;
+        const rows: PaperLine[] = JSON.parse(String(page.body));
+        if (paperCode && progress) {
+          for (const row of rows) {
+            if (!row.archived && progress.owners.has(row.number)) {
+              row.status = "ignore";
+              row.reason = "已在另一张原卷核对";
+            }
+          }
+          if (progress.missing.length) {
+            for (const item of requirePaper(db, child, paperCode).items) {
+              if (progress.missing.includes(item.number))
+                rows.push({
+                  number: item.number,
+                  stem: item.stem,
+                  answer: item.answer,
+                  unit: item.unit,
+                  value: "",
+                  reason: "原卷漏题，请补录或忽略",
+                  status: "pending",
+                  archived: false,
+                });
+            }
+          }
+        }
         return c.json({
           image: String(page.image).startsWith("data:image/")
             ? String(page.image)
@@ -139,8 +168,8 @@ export function paper({
               box: String(r.box_2d_json),
               file: basename(String(r.crop_image_path)),
             })),
-          paperCode: linkedCode(db, child, id),
-          rows: JSON.parse(String(page.body)),
+          paperCode,
+          rows,
           version: Number(page.version),
         });
       },
@@ -214,6 +243,16 @@ export function paper({
       if (duplicate) return c.json({ ok: true, paperId: String(duplicate.id) });
       db.exec("BEGIN IMMEDIATE");
       try {
+        if (paper) {
+          const previous = paperProgress(db, child, paper.paperCode)[0];
+          for (const row of rows) {
+            const owner = previous?.owners.get(row.number);
+            if (row.archived && owner && owner !== id)
+              throw new InputError(
+                "第 " + row.number + " 题已在另一张照片归档，请重新打开核对。",
+              );
+          }
+        }
         const body = JSON.stringify(rows);
         if (saved) {
           const result = db
@@ -243,17 +282,8 @@ export function paper({
           db.prepare(
             "UPDATE media_jobs SET result_summary_json=json_set(coalesce(result_summary_json,'{}'),'$.paperCode',?) WHERE child_id=? AND paper_id=?",
           ).run(paper.paperCode, child, id);
-          if (publish) {
-            const resolved = new Set(
-              rows
-                .filter((row) => row.archived || row.status === "ignore")
-                .map((row) => row.number),
-            );
-            const allResolved = paper.items.every((item) =>
-              resolved.has(item.number),
-            );
-            gradePaper(db, child, paper, correct, now, allResolved);
-          }
+          const progress = paperProgress(db, child, paper.paperCode)[0];
+          gradePaper(db, child, paper, correct, now, progress.pending === 0);
         }
         const saveLine =
           db.prepare(`INSERT INTO grading_items(id,job_id,item_index,box_2d_json,crop_image_path,question_text,student_answer_raw,expected_answer,ai_verdict,parent_override,mapped_node_id)
@@ -289,7 +319,13 @@ export function paper({
             dateKey(),
             "paper",
             "纸笔作业",
-            JSON.stringify(accepted.map((a) => a.item)),
+            JSON.stringify(
+              accepted.map((a) => ({
+                ...a.item,
+                sourcePaper: id,
+                printTask: paper?.id,
+              })),
+            ),
             JSON.stringify(accepted.map((a) => a.attempt)),
             now,
           );

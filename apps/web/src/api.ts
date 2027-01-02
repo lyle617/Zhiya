@@ -65,6 +65,13 @@ export type Item = {
   options?: string[];
 };
 export type Task = {
+  plannedCount?: number;
+  written?: number;
+  origin?: "free_drill" | "assigned_drill";
+  paperId?: string;
+  paperResolved?: number;
+  paperIgnored?: number;
+  paperMissing?: number;
   self?: boolean;
   paperStatus?: "printed" | "partial" | "graded";
   solvedCount?: number;
@@ -81,6 +88,12 @@ export type Task = {
   progress: Attempt[];
 };
 export type State = {
+  islands: {
+    mode: GameMode;
+    subject: DrillType;
+    clears: number;
+    nextCount: number;
+  }[];
   needsConfirmation: boolean;
   recitations: InferResponseType<
     typeof client.history.$get,
@@ -93,6 +106,9 @@ export type State = {
   growth: Goal[];
   correctCount: number;
   papers: {
+    taskId?: string;
+    archived?: number;
+    missing?: string[];
     id: string;
     child: string;
     total: number;
@@ -146,14 +162,28 @@ export async function send<K extends Endpoint>(
   return json;
 }
 export type Action = typeof send;
+export async function refreshFamily() {
+  await cache.invalidateQueries({ queryKey: ["receipts"] });
+  await cache.invalidateQueries({ queryKey: ["family"] });
+}
 export async function listPlugins() {
   const response = await client.plugins.$get();
   if (!response.ok) throw Error("加载闯关题型失败");
   return (await response.json()).plugins;
 }
-export async function batchDrill(type: DrillType, seed: number, task?: Task) {
+export async function batchDrill(
+  type: DrillType,
+  seed: number,
+  task?: Task,
+  count = 4,
+) {
   const response = await client.drills.batch.$post({
-    json: { type, seed, count: task?.items.length ?? 4, taskId: task?.id },
+    json: {
+      type,
+      seed,
+      count: task?.plannedCount ?? task?.items.length ?? count,
+      taskId: task?.id,
+    },
   });
   if (!response.ok) throw Error("闯关加载失败，请回清单确认任务。");
   return response.json();
@@ -170,8 +200,10 @@ export async function generateDrill(
   if (!response.ok) throw Error("本册暂时没有这类题，请换一种练习。");
   return response.json();
 }
-export async function submitDrill(id: string, answer: string) {
-  const response = await client.drills.submit.$post({ json: { id, answer } });
+export async function submitDrill(id: string, answer: string, mode: GameMode) {
+  const response = await client.drills.submit.$post({
+    json: { id, answer, mode },
+  });
   if (!response.ok) throw Error("提交失败，请重试。");
   return response.json();
 }
@@ -284,7 +316,9 @@ export const needsCorrection = (p?: Attempt) =>
 export const localDay = (at: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(at);
 export const completed = (task: Task) =>
-  task.paperStatus === "graded" || task.progress.length === task.items.length;
+  task.paperStatus === "graded" ||
+  (task.solvedCount ?? task.progress.length) ===
+    (task.plannedCount ?? task.items.length);
 export const gradeName = (p: Profile) =>
   gradeNames[p.grade - 1] + "年级" + p.term + "册";
 

@@ -308,6 +308,7 @@ export function planRoutes({ db, tasks, provider, authorize }: Services) {
           .prepare(
             `DELETE FROM tasks
             WHERE id=? AND progress='[]'
+              AND NOT EXISTS (SELECT 1 FROM paper_dictation WHERE task_id=tasks.id)
               AND NOT EXISTS (
                 SELECT 1 FROM generated_papers p
                 WHERE p.id=tasks.id AND p.status IN ('partial','graded')

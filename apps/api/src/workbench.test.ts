@@ -159,8 +159,50 @@ function family(speech: Parameters<typeof createApp>[2] = null) {
     cookie = resp.headers.get("set-cookie")?.split(";")[0] || cookie;
     return resp;
   };
-  return { post, close };
+  return { post, close, app };
 }
+
+test("独立学生账号只显示绑定档案，家长改密后旧会话失效", async (t) => {
+  const { post, close, app } = family();
+  t.after(close);
+  const primary = (await (await post("state", {})).json()).children[0].id;
+  const { id } = await (
+    await post("profile", {
+      name: "小满",
+      grade: 1,
+      term: "上",
+      minutes: 10,
+      interests: "",
+    })
+  ).json();
+  const credentials = {
+    username: "second_child",
+    password: crypto.randomUUID(),
+  };
+  const setLogin = (child: string, password: string) =>
+    post("studentLogins", { child, username: credentials.username, password });
+  assert.equal((await setLogin(primary, credentials.password)).status, 422);
+  assert.ok((await setLogin(id, credentials.password)).ok);
+  const login = await app.request("http://localhost/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Zhiya": "1" },
+    body: JSON.stringify(credentials),
+  });
+  assert.ok(login.ok);
+  const cookie = login.headers.get("set-cookie")!.split(";")[0];
+  const read = (path: string) =>
+    app.request("http://localhost/api/" + path, {
+      method: path === "state" ? "POST" : "GET",
+      headers: { cookie, "X-Zhiya": "1" },
+    });
+  const state = await (await read("state")).json();
+  assert.equal(state.childId, id);
+  assert.equal(state.children.length, 1);
+  assert.equal((await read("history?childId=" + primary)).status, 403);
+  assert.equal((await read("studentLogins")).status, 403);
+  assert.ok((await setLogin(id, crypto.randomUUID())).ok);
+  assert.equal((await (await read("state")).json()).locked, true);
+});
 
 test("家长派单、孩子断点与提交、权限和回执", async () => {
   const { post, close } = family();
@@ -327,7 +369,14 @@ test("原题订正保留首答，跨日复习只发一道新题，孩子之间�
   assert.equal((await post("revisit", { unit })).status, 409);
   now += 600000;
   const revisit = async () => (await post("revisit", { unit })).json();
-  const { id } = await revisit();
+  assert.equal((await post("revisit", { unit, childId: sibling })).status, 403);
+  await post("login", testParent);
+  assert.equal((await post("revisit", { unit })).status, 403);
+  const assign = async () =>
+    (await post("revisit", { unit, childId: child })).json();
+  const { id } = await assign();
+  assert.equal((await assign()).id, id);
+  await post("switch", { child });
   assert.ok(id);
   assert.equal((await revisit()).id, id);
   const fresh = (await state()).tasks[0];

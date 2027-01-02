@@ -306,6 +306,32 @@ test("批量配对题干答案去重、错题重试与跨孩子隔离", async (t
     403,
   );
 });
+test("七岛进度按题型累积，重复交卷只升一关", async (t) => {
+  const { request, db } = fixture(t);
+  const child = (await (await request("state", {})).json()).childId;
+  await request("switch", { child });
+  const type = "math.calc_choice";
+  const mode = "fishing";
+  const batch = await (
+    await request("drills/batch", { type, seed: 2, count: 4 })
+  ).json();
+  for (const q of batch.items) {
+    const answer = db
+      .prepare(
+        "SELECT json_extract(payload_json,'$.answer') AS solution FROM drill_rounds WHERE id=?",
+      )
+      .get(q.id)?.solution;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await request("drills/submit", { id: q.id, answer, mode });
+      assert.equal(res.status, 200);
+    }
+  }
+  const state = await (await request("state", {})).json();
+  assert.deepEqual(state.islands, [
+    { mode, subject: type, clears: 1, nextCount: 5 },
+  ]);
+  assert.equal(state.children[0].starsCount, 4);
+});
 test("钓鱼和星际闯关派单保留玩法，孩子重开可接着做", async (t) => {
   const { request } = fixture(t);
   const child = (await (await request("state", {})).json()).childId;

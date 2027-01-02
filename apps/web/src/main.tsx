@@ -1,5 +1,7 @@
 import "./style.css";
 import { Poems } from "./poems";
+import { PaperDictation } from "./PaperDictation";
+import { FamilySettings } from "./FamilySettings";
 import { Guide, GuideContext, replayGuides } from "./guide";
 import { Knowledge } from "./knowledge";
 import { Ops } from "./ops";
@@ -32,6 +34,7 @@ import {
   cache,
   send,
   fetchState,
+  refreshFamily,
   labels,
   gradeName,
   needsCorrection,
@@ -142,6 +145,7 @@ function App() {
       v.page === "growth" ||
       v.page === "mistake" ||
       v.page.startsWith("task:") ||
+      (v.page.startsWith("drill:") && !!v.page.split(":")[2]) ||
       v.page.startsWith("correct:") ||
       v.page.startsWith("receipt:") ||
       v.page === "profile",
@@ -203,6 +207,7 @@ function Workspace({ state }: { state: State }) {
   const firstProfile =
     !isChild && state.needsConfirmation && !skipped && page === "home";
   const [modal, setModal] = useState("");
+  const [keyboardTask, useKeyboardFor] = useState("");
   const [screen, taskId, seq, chain] = page.split(":");
   const spaces: Record<string, string> = {
     photo: "整页批改",
@@ -212,9 +217,11 @@ function Workspace({ state }: { state: State }) {
   };
   const back = page.endsWith(":growth")
     ? "growth"
-    : page.endsWith(":library")
-      ? "library"
-      : "home";
+    : page.endsWith(":profile")
+      ? "profile"
+      : page.endsWith(":library")
+        ? "library"
+        : "home";
   function open(target: string) {
     const [destination, ref] = target.split(":");
     if (spaces[destination])
@@ -273,10 +280,7 @@ function Workspace({ state }: { state: State }) {
     }
     if (path === "profile")
       await cache.invalidateQueries({ queryKey: ["profile"] });
-    if (path !== "diagnose" && path !== "photo")
-      await cache.invalidateQueries({ queryKey: ["receipts"] });
-    if (path !== "diagnose" && path !== "photo")
-      await cache.invalidateQueries({ queryKey: ["family"] });
+    if (path !== "diagnose" && path !== "photo") await refreshFamily();
     return r;
   }
   function finish(value: string) {
@@ -415,6 +419,7 @@ function Workspace({ state }: { state: State }) {
   if (screen === "receipt" && receipt)
     workspace = (
       <Receipt
+        reviewSheet={(id) => navigate("photo:" + id + ":" + back)}
         key={receipt.id}
         upload={(code) => navigate("photo::" + code + ":" + back)}
         name={child.name}
@@ -594,11 +599,25 @@ function Workspace({ state }: { state: State }) {
             />
           ) : screen === "drill" ? (
             <Drills
+              islands={state.islands ?? []}
+              player={child}
               key={page}
               type={taskId}
               initialMode={chain}
               task={seq ? tasks.find((t) => t.id === seq) : undefined}
               exit={() => navigate("home")}
+            />
+          ) : studying?.kind === "dictation" &&
+            !studying.progress.length &&
+            screen === "task" &&
+            (studying.written ||
+              (child.grade <= 2 && keyboardTask !== taskId)) ? (
+            <PaperDictation
+              key={taskId}
+              task={studying}
+              exit={() => navigate("home")}
+              keyboard={() => useKeyboardFor(taskId)}
+              onChange={refreshFamily}
             />
           ) : studying ? (
             <Study
@@ -610,6 +629,7 @@ function Workspace({ state }: { state: State }) {
               continuous={chain === "all"}
               onCorrected={() => {
                 const queued = tasks
+                  .filter((t) => t.kind !== "interactive_drill")
                   .flatMap((t) =>
                     t.progress.flatMap((p, i) =>
                       needsCorrection(p) &&
@@ -649,6 +669,7 @@ function Workspace({ state }: { state: State }) {
             </section>
           ) : (
             <ChildHome
+              islands={state.islands ?? []}
               child={child}
               tasks={tasks}
               today={state.today}
@@ -685,9 +706,11 @@ function Workspace({ state }: { state: State }) {
                 <ArrowLeft size={18} />
                 {back === "growth"
                   ? "返回学情"
-                  : back === "library"
-                    ? "返回知识库"
-                    : "返回首页"}
+                  : back === "profile"
+                    ? "返回画像"
+                    : back === "library"
+                      ? "返回知识库"
+                      : "返回首页"}
               </button>
               <ChevronRight size={16} />
               <b>{spaces[screen]}</b>
@@ -709,8 +732,9 @@ function Workspace({ state }: { state: State }) {
           <div className="profile-page stack">
             <div className="line">
               <h1>孩子画像</h1>
-              <button className="soft" onClick={() => navigate("ops")}>
-                运维台
+              <button className="soft" onClick={() => navigate("family")}>
+                <UserRound />
+                家庭管理
               </button>
             </div>
             <Settings
@@ -727,6 +751,8 @@ function Workspace({ state }: { state: State }) {
               }}
             />
           </div>
+        ) : page === "family" ? (
+          <FamilySettings children={state.children} add={() => open("new")} />
         ) : page === "ops" ? (
           <Ops />
         ) : page === "library" ? (
@@ -759,6 +785,7 @@ function Workspace({ state }: { state: State }) {
                 </button>
               ))}
             <Weekly
+              recitations={state.recitations}
               child={child}
               send={action}
               key={child.id}
@@ -770,6 +797,15 @@ function Workspace({ state }: { state: State }) {
             <Growth
               goals={goals}
               child={child}
+              assignReview={(g) =>
+                action("revisit", {
+                  childId: child.id,
+                  unit: g.unit,
+                  dictation: g.dictation,
+                })
+                  .then(() => finish("已加入" + child.name + "的今日清单"))
+                  .catch(fail)
+              }
               receipt={(id) => open("receipt:" + id)}
             />
             {!!state.recitations.length && (
@@ -804,11 +840,32 @@ function Workspace({ state }: { state: State }) {
                 <span>
                   {t.title}
                   <small>
-                    {t.day} · {labels[t.kind]} · {t.started && "已开始 · "}完成{" "}
-                    {t.solvedCount ?? t.progress.length}/{t.items.length}
+                    {t.day} ·{" "}
+                    {t.origin === "free_drill" ? "自选闯关" : labels[t.kind]} ·
+                    {t.kind === "print"
+                      ? " 已核对 "
+                      : t.written && !t.progress.length
+                        ? " 已写 "
+                        : " 完成 "}
+                    {t.paperResolved ??
+                      t.solvedCount ??
+                      (t.progress.length || t.written || 0)}
+                    /{t.items.length}
                   </small>
                 </span>
-                <b>答对 {t.progress.filter((p) => p.correct).length} 题</b>
+                <b>
+                  {t.kind === "print"
+                    ? t.paperStatus === "graded"
+                      ? "已核对"
+                      : "查看纸卷"
+                    : t.written && !t.progress.length
+                      ? "听写核对"
+                      : "首答对 " +
+                        t.progress.filter((p) => p.correct).length +
+                        " 题 · 订正 " +
+                        t.progress.filter((p) => p.correction).length +
+                        " 题"}
+                </b>
                 <ChevronRight />
               </button>
             ))}

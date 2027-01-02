@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID, randomInt } from "node:crypto";
 import { registry, type Payload } from "@zhiya/practice-plugins";
-import { InputError, type DrillType } from "@zhiya/shared";
+import { InputError, type DrillType, type GameMode } from "@zhiya/shared";
 import { courses } from "../context.ts";
 import { termsFor } from "./kb.ts";
 import type { Attempt } from "../growth.ts";
@@ -72,6 +72,10 @@ type Card = {
   answer: string;
   first?: Attempt;
   missedId?: string;
+  pluginType?: DrillType;
+  unit?: string;
+  gameMode?: GameMode;
+  createdAt?: number;
 };
 export type GamePayload = Payload & {
   gameId?: string;
@@ -117,27 +121,57 @@ export function openGame(
         "SELECT items,progress FROM tasks WHERE child=? AND id=? AND kind='interactive_drill'",
       )
       .get(child, input.taskId);
-    if (!task || task.progress !== "[]")
-      throw new InputError("请打开当前孩子未完成的闯关任务。");
-    const items = JSON.parse(String(task.items));
-    if (items.length !== input.count || items[0].pluginType !== input.type)
-      throw new InputError("题型或题数与清单不符。");
-    questions = items;
-    const previous = db
-      .prepare(
-        "SELECT cards_json FROM drill_games WHERE child_id=? AND task_id=?",
-      )
-      .get(child, input.taskId);
-    if (previous) cards = JSON.parse(String(previous.cards_json));
+    if (task) {
+      if (task.progress !== "[]")
+        throw new InputError("请打开当前孩子未完成的闯关任务。");
+      const items = JSON.parse(String(task.items));
+      if (items.length !== input.count || items[0].pluginType !== input.type)
+        throw new InputError("题型或题数与清单不符。");
+      questions = items;
+      const previous = db
+        .prepare(
+          "SELECT cards_json FROM drill_games WHERE child_id=? AND task_id=?",
+        )
+        .get(child, input.taskId);
+      if (previous) cards = JSON.parse(String(previous.cards_json));
+    } else {
+      const freeGame = db
+        .prepare(
+          "SELECT cards_json FROM drill_games WHERE child_id=? AND id=? AND task_id IS NULL",
+        )
+        .get(child, input.taskId);
+      if (!freeGame)
+        throw new InputError("请打开当前孩子未完成的闯关任务。");
+      const savedCards: Card[] = JSON.parse(String(freeGame.cards_json));
+      const firstCard = savedCards[0];
+      const roundType =
+        firstCard?.pluginType ??
+        String(
+          db
+            .prepare(
+              "SELECT plugin_type FROM drill_rounds WHERE id=? AND child_id=?",
+            )
+            .get(firstCard?.missedId ?? firstCard?.id ?? "", child)
+            ?.plugin_type ?? "",
+        );
+      if (savedCards.every(solved) || roundType !== input.type)
+        throw new InputError("请打开当前孩子未完成的闯关任务。");
+      cards = savedCards;
+      questions = [];
+    }
   } else questions = generateSet(db, child, p, input);
   if (!cards) {
     const gameId = randomUUID();
+    const createdAt = Date.now();
     const pairs = shuffled(questions.map((q) => q.answer));
     cards = questions.map((q) => ({
       id: storeRound(db, child, input.type, { ...q, gameId, pairs }),
       stem: q.stem,
       answer: q.answer,
       options: q.options,
+      pluginType: input.type,
+      unit: input.unit,
+      createdAt,
     }));
     db.prepare("INSERT INTO drill_games VALUES(?,?,?,?)").run(
       gameId,
@@ -166,6 +200,7 @@ export function advanceGame(
   value: string,
   mistakeId: string | null,
   correct: boolean,
+  mode?: GameMode,
 ) {
   if (!q.gameId) return;
   const row = db
@@ -178,6 +213,9 @@ export function advanceGame(
   const card = cards.find((c) => c.id === id);
   if (!card || solved(card)) throw new InputError("进度已更新，请重新打开。");
   const at = Date.now();
+  if (mode) {
+    for (const item of cards) item.gameMode ??= mode;
+  }
   card.first ??= { value, correct, at, help: false };
   if (correct) {
     if (!card.first.correct) card.first.correction = { value, at };
@@ -192,6 +230,20 @@ export function advanceGame(
     "UPDATE drill_games SET cards_json=? WHERE id=? AND child_id=?",
   ).run(JSON.stringify(cards), q.gameId, child);
   const complete = cards.every(solved);
+  let nextCount: number | undefined;
+  if (complete && mode) {
+    const firstRight = cards.filter((c) => c.first?.correct).length;
+    nextCount =
+      firstRight === cards.length
+        ? Math.min(6, cards.length + 1)
+        : firstRight * 4 < cards.length * 3
+          ? Math.max(3, cards.length - 1)
+          : cards.length;
+    db.prepare(
+      `INSERT INTO island_progress (child,mode,subject,clears,next_count) VALUES(?,?,?,1,?)
+      ON CONFLICT(child,mode,subject) DO UPDATE SET clears=clears+1,next_count=excluded.next_count`,
+    ).run(child, mode, type, nextCount);
+  }
   if (complete && row.task_id) {
     const saved = db
       .prepare(
@@ -202,6 +254,7 @@ export function advanceGame(
   }
   return {
     complete,
+    nextCount,
     stars: cards.filter(solved).length,
     retryId: correct ? undefined : card.id,
   };

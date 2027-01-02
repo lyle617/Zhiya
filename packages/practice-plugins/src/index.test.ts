@@ -69,6 +69,62 @@ test("分年级动态计算，进退位、乘除、混合及带余除法由沙�
   }
 });
 
+test("一上不出退位减法，二上包含表内除法且不出带余除法", () => {
+  const calc = registry.get("math.calc_choice")!;
+
+  const g1UpperStems = new Set<string>();
+  let g1UpperSub = 0;
+  let g1UpperAdd = 0;
+  for (let seed = 0; seed < 120; seed++) {
+    const q = calc.generate({ grade: 1, term: "上", seed });
+    const expr = q.stem.split("＝")[0];
+    g1UpperStems.add(q.stem);
+    assert.equal(new Set(q.options).size, 4);
+    assert.ok(verify(expr, q.answer).correct, q.stem + q.answer);
+    for (const tag of Object.values(q.errors)) assert.ok(briefTips[tag]);
+    assert.doesNotMatch(expr, /[×÷]/);
+    const sub = /^(\d+)-(\d+)$/.exec(expr);
+    if (sub) {
+      g1UpperSub++;
+      const left = Number(sub[1]);
+      const right = Number(sub[2]);
+      assert.ok(left <= 10, "一上减法不应超出10以内退位范围: " + expr);
+      assert.ok(right >= 1 && right < left, "一上减法算式应合理: " + expr);
+    }
+    const add = /^(\d+)\+(\d+)$/.exec(expr);
+    if (add) {
+      g1UpperAdd++;
+      assert.ok(Number(add[1]) + Number(add[2]) <= 20, "一上加法应在20以内: " + expr);
+    }
+  }
+  assert.ok(g1UpperStems.size > 20);
+  assert.ok(g1UpperAdd > 0 && g1UpperSub > 0);
+
+  const g2UpperStems = new Set<string>();
+  let g2UpperExactDiv = 0;
+  for (let seed = 0; seed < 120; seed++) {
+    const q = calc.generate({ grade: 2, term: "上", seed });
+    const expr = q.stem.split("＝")[0];
+    g2UpperStems.add(q.stem);
+    assert.equal(new Set(q.options).size, 4);
+    assert.ok(verify(expr, q.answer).correct, q.stem + q.answer);
+    for (const tag of Object.values(q.errors)) assert.ok(briefTips[tag]);
+    assert.doesNotMatch(q.stem, /商和余数/);
+    assert.doesNotMatch(expr, /\+\d+×/);
+    const div = /^(\d+)÷(\d+)$/.exec(expr);
+    if (div) {
+      g2UpperExactDiv++;
+      const dividend = Number(div[1]);
+      const divisor = Number(div[2]);
+      assert.equal(dividend % divisor, 0, "二上除法应为表内整除: " + expr);
+      assert.ok(divisor >= 2 && divisor <= 9);
+      assert.ok(dividend / divisor >= 2 && dividend / divisor <= 9);
+    }
+  }
+  assert.ok(g2UpperStems.size > 20);
+  assert.ok(g2UpperExactDiv > 0, "二上应包含表内除法题");
+});
+
 test("同音形近错词可辨析，同音合法词不同时出现在选项中", () => {
   const plugin = registry.get("cn.pinyin_to_word")!;
   for (const [word, wrong] of [

@@ -1,6 +1,8 @@
 import { useState, useRef } from "react";
 import {
   Gamepad2,
+  LayoutGrid,
+  Map,
   Calculator,
   BookOpen,
   Languages,
@@ -11,7 +13,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { listPlugins, useView } from "./api";
+import { listPlugins, useView, type State } from "./api";
+import { IslandMap, Buddy } from "./games/IslandMap";
 
 import { Stage } from "./games/Stage";
 import { GameShelf } from "./games/GameShelf";
@@ -51,7 +54,16 @@ export function Track({ value, total }: { value: number; total: number }) {
   );
 }
 const names: Record<string, string> = drillNames;
-export function DrillLinks({ childId }: { childId: string }) {
+export function DrillLinks({
+  childId,
+  stars,
+  islands,
+}: {
+  childId: string;
+  stars: number;
+  islands: State["islands"];
+}) {
+  const [map, showMap] = useState(true);
   const { navigate } = useView();
   const subjectKey = "zhiya-drill-type:" + childId;
   const [subject, setSubject] = useState(
@@ -66,10 +78,17 @@ export function DrillLinks({ childId }: { childId: string }) {
   const selected = available.find((p) => p.type === subject) ?? available[0];
   return (
     <section className="stack arcade-lobby">
-      <h2>
-        <Gamepad2 />
-        互动闯关
-      </h2>
+      <div className="island-heading">
+        <Buddy id={childId} stars={stars} dressUp />
+        <h2>
+          <Gamepad2 />
+          互动闯关
+        </h2>
+        <button className="soft" onClick={() => showMap(!map)}>
+          {map ? <LayoutGrid /> : <Map />}
+          {map ? "列表" : "地图"}
+        </button>
+      </div>
       {plugins.isError && (
         <button className="soft" onClick={() => plugins.refetch()}>
           重新加载题型
@@ -102,11 +121,17 @@ export function DrillLinks({ childId }: { childId: string }) {
           );
         })}
       </div>
-      {selected && (
-        <GameShelf
-          choose={(mode) => navigate("drill:" + selected.type + "::" + mode)}
-        />
-      )}
+      {selected &&
+        (map ? (
+          <IslandMap
+            progress={islands.filter((p) => p.subject === selected.type)}
+            choose={(mode) => navigate("drill:" + selected.type + "::" + mode)}
+          />
+        ) : (
+          <GameShelf
+            choose={(mode) => navigate("drill:" + selected.type + "::" + mode)}
+          />
+        ))}
     </section>
   );
 }

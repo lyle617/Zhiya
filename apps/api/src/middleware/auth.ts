@@ -6,7 +6,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { errorCodes, InputError } from "@zhiya/shared";
 import type { DatabaseSync } from "node:sqlite";
-import { matches, type Accounts } from "./accounts.ts";
+import { matches, passwordHash, type Accounts } from "./accounts.ts";
 export type Env = { Variables: { child: string | null; token: string } };
 type Session = { child: string | null; expires: number };
 const cookieName = "zhiya_session";
@@ -104,6 +104,7 @@ export function auth(db: DatabaseSync, accounts: Accounts | null) {
         "drills/submit",
         "due",
         "answer",
+        "dictate",
         "correct",
         "revisit",
         "hint",
@@ -142,20 +143,22 @@ export function auth(db: DatabaseSync, accounts: Accounts | null) {
   }
 
   // 在执行密码派生前占用限额，限制并发失败及随机用户名造成的资源消耗。
-  const attempts = {
-    pxc: [] as number[],
-    lyy: [] as number[],
-    unknown: [] as number[],
-  };
+  const attempts = new Map<string, number[]>();
   let active = 0;
   const routes = server
     .post("/api/login", zValidator("json", loginInput), async (c) => {
       if (!accounts)
         return c.json({ error: "账号尚未配置，请联系管理员。" }, 503);
       const { username, password } = c.req.valid("json");
+      const additional = db
+        .prepare("SELECT child,verifier FROM student_logins WHERE username=?")
+        .get(username);
       const name =
-        username === "pxc" || username === "lyy" ? username : "unknown";
-      const list = attempts[name];
+        username === "pxc" || username === "lyy" || additional
+          ? username
+          : "unknown";
+      const list = attempts.get(name) ?? [];
+      attempts.set(name, list);
       const now = Date.now();
       while (list.length && list[0] <= now - 60000) list.shift();
       if (active >= 2 || list.length >= 5) {
@@ -167,20 +170,78 @@ export function auth(db: DatabaseSync, accounts: Accounts | null) {
       try {
         const ok = await matches(
           password,
-          accounts[name === "unknown" ? "pxc" : name],
+          additional
+            ? String(additional.verifier)
+            : name === "lyy"
+              ? accounts.lyy
+              : accounts.pxc,
         );
+        const target = additional ? String(additional.child) : student;
         if (
           !ok ||
           name === "unknown" ||
-          (name === "lyy" && (!student || !exists(student)))
+          (name !== "pxc" && (!target || !exists(target))) ||
+          (additional &&
+            !db
+              .prepare(
+                "SELECT 1 FROM student_logins WHERE username=? AND child=? AND verifier=?",
+              )
+              .get(name, target!, additional.verifier))
         )
           return c.json({ error: "账号或密码不正确。" }, 403);
         list.length = 0;
-        return issue(c, name === "pxc" ? null : student!);
+        return issue(c, name === "pxc" ? null : target!);
       } finally {
         active--;
       }
     })
+    .get("/api/studentLogins", (c) =>
+      c.json({
+        primary: student,
+        logins: db
+          .prepare("SELECT child,username FROM student_logins")
+          .all()
+          .map((r) => ({
+            child: String(r.child),
+            username: String(r.username),
+          })),
+      }),
+    )
+    .post(
+      "/api/studentLogins",
+      zValidator(
+        "json",
+        z.object({
+          child: z.string().uuid(),
+          username: z
+            .string()
+            .trim()
+            .regex(/^[a-zA-Z0-9_-]{3,32}$/),
+          password: z.string().min(10).max(128),
+        }),
+      ),
+      (c) => {
+        const { child, username, password } = c.req.valid("json");
+        if (!exists(child) || student === child)
+          throw new InputError("请核对孩子档案。");
+        if (
+          ["pxc", "lyy", "unknown"].includes(username) ||
+          db
+            .prepare(
+              "SELECT 1 FROM student_logins WHERE username=? AND child<>?",
+            )
+            .get(username, child)
+        )
+          throw new InputError("此账号已使用，请换一个。");
+        db.prepare(
+          `INSERT INTO student_logins VALUES(?,?,?) ON CONFLICT(child)
+        DO UPDATE SET username=excluded.username,verifier=excluded.verifier`,
+        ).run(child, username, passwordHash(password));
+        for (const [token, s] of sessions)
+          if (s.child === child) sessions.delete(token);
+        return c.json({ ok: true });
+      },
+    )
     .post("/api/logout", zValidator("json", z.object({}).strict()), (c) => {
       sessions.delete(c.get("token"));
       deleteCookie(c, cookieName, {

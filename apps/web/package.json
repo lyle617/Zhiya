@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs src/weekly-data.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
@@ -13,6 +13,7 @@
     "hono": "^4.10.0",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.562.0",
+    "phaser": "3.90.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

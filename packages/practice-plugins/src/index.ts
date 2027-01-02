@@ -203,8 +203,9 @@ function mathExercise(
     return min + Math.floor((state / 4294967296) * (max - min + 1));
   }
   const op = seed % 6;
-  const allowDivision = grade >= 3 || (grade === 2 && term === "下");
-  if (remainder || (remainder === undefined && allowDivision && op === 5)) {
+  const allowExactDivision = grade >= 2;
+  const allowRemainder = grade >= 3 || (grade === 2 && term === "下");
+  if (remainder || (remainder === undefined && allowRemainder && op === 5)) {
     const divisor = draw(2, grade >= 4 ? 36 : 9);
     const quotient = draw(2, grade >= 4 ? 49 : 9);
     return {
@@ -213,10 +214,22 @@ function mathExercise(
     };
   }
   if (grade === 1 || op < 2) {
-    const small = grade === 1 && term === "上";
+    if (grade === 1 && term === "上") {
+      draw(0, 1);
+      if (seed % 2) {
+        const minuend = draw(2, 10);
+        const subtrahend = draw(1, minuend - 1);
+        return {
+          expression: minuend + "−" + subtrahend,
+          remainder: false,
+        };
+      }
+      const a = draw(5, 9);
+      const b = draw(10 - a, 9);
+      return { expression: a + "+" + b, remainder: false };
+    }
     const a =
-      (small ? 0 : draw(1, grade === 1 ? 6 : grade === 2 ? 7 : 70) * 10) +
-      draw(5, 9);
+      draw(1, grade === 1 ? 6 : grade === 2 ? 7 : 70) * 10 + draw(5, 9);
     const b = draw(10 - (a % 10), 9) + (grade >= 2 ? draw(0, 1) * 10 : 0);
     return {
       expression: seed % 2 ? a + b + "−" + b : a + "+" + b,
@@ -225,7 +238,7 @@ function mathExercise(
   }
   const a = draw(2, grade >= 5 ? 199 : grade >= 3 ? 99 : 9);
   const b = draw(2, grade >= 4 ? 29 : 9);
-  if (op === 3 && allowDivision)
+  if (op === 3 && allowExactDivision)
     return { expression: a * b + "÷" + b, remainder: false };
   if (op === 4 && grade >= 3)
     return { expression: draw(2, 99) + "+" + a + "×" + b, remainder: false };

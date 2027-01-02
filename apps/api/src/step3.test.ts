@@ -1318,6 +1318,35 @@ test("扫码识读以原卷为准，发布原子更新错题、复习卡和卷�
       ?.reps,
     1,
   );
+  const second = {
+    ...archive,
+    id: randomUUID(),
+    version: 0,
+    image: "data:image/png;base64,Yg==",
+    rows: [{ ...page.rows[1], value: "12", status: "pending" }],
+  };
+  assert.ok((await req("archive", second)).ok);
+  const progress = async () =>
+    (await (await req("history?childId=" + child)).json()).papers[0];
+  assert.equal((await progress()).pending, 2);
+  assert.equal((await progress()).id, second.id);
+  const duplicate = await req("archive", {
+    ...second,
+    version: 1,
+    rows: [{ ...second.rows[0], status: "accept" }, archive.rows[0]],
+  });
+  assert.equal(duplicate.status, 422);
+  assert.equal((await progress()).archived, 1);
+  assert.equal((await progress()).pending, 2);
+  assert.ok(
+    (
+      await req("archive", {
+        ...second,
+        version: 1,
+        rows: [{ ...second.rows[0], status: "ignore" }],
+      })
+    ).ok,
+  );
   const rest = {
     ...archive,
     version: 2,

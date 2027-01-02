@@ -1,4 +1,5 @@
 import { enqueueReflection } from "./profiles.ts";
+import { dictationStatus } from "./dictation.ts";
 import type { Attempt } from "../growth.ts";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -65,7 +66,11 @@ export function tutor({
           !child ||
           !row ||
           row.child !== child ||
-          index > JSON.parse(row.progress).length
+          index >
+            Math.max(
+              JSON.parse(row.progress).length,
+              row.kind === "dictation" ? dictationStatus(db, task) : 0,
+            )
         )
           return c.json({ error: "请打开当前练习" }, 403);
         const item = JSON.parse(row.items)[index];
@@ -157,6 +162,8 @@ export function tutor({
       const row = getTask(input.task);
       if (!row || row.child !== c.get("child"))
         return c.json({ error: "仅当前孩子可作答" }, 403);
+      if (row.kind === "dictation" && dictationStatus(db, row.id))
+        return c.json({ error: "已开始纸笔听写，请回清单继续。" }, 409);
       const item = JSON.parse(row.items)[input.index];
       const progress = JSON.parse(row.progress);
       if (

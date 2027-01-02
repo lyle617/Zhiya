@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, type PointerEvent } from "react";
+import "../workbench.css";
 import {
   gameMode,
   drillType,
@@ -28,13 +29,23 @@ import {
   submitDrill,
   generateDrill,
   type Task,
+  type State,
+  type Profile,
 } from "../api";
 import { muted, enableSound, play, toggleMute } from "./sound";
-import { Stage } from "./Stage";
+import { Playfield } from "./Playfield";
+import { RewardBurst } from "./RewardBurst";
+import { Buddy } from "./IslandMap";
 import { GameShelf, titleOf } from "./GameShelf";
 import { Adventures } from "./Adventures";
 import { MatchPairs, type Board, type Feedback } from "./MatchPairs";
-type GameProps = { task?: Task; initialMode?: string; exit: () => void };
+type GameProps = {
+  player: Profile;
+  islands: State["islands"];
+  task?: Task;
+  initialMode?: string;
+  exit: () => void;
+};
 const endings: Record<GameMode, string> = {
   space_launch: "星际探险成功！",
   fishing: "小鱼全上钩啦！",
@@ -53,6 +64,56 @@ const directions: Record<GameMode, string> = {
   bubble_pop: "找出答案，戳破它的泡泡。",
   match_pairs: "左边和右边各点一张，把好朋友连起来。",
 };
+
+function Question({
+  stem,
+  plugin,
+  pairs,
+}: {
+  stem: string;
+  plugin: DrillType;
+  pairs: boolean;
+}) {
+  if (pairs)
+    return (
+      <span className="pair-prompt">
+        {plugin === "math.calc_choice" ? "算式找答案" : "拼音和词语配一对"}
+      </span>
+    );
+
+  const word = stem.match(/^选出「(.+)」的拼音$/);
+  const pinyin = stem.match(/^选出 (.+) 对应的字词$/);
+  if (word || pinyin) {
+    return (
+      <>
+        <span className="question-task">
+          {word ? "选出它的拼音" : "选出对应的词语"}
+        </span>
+        <strong className="question-focus">{word?.[1] ?? pinyin?.[1]}</strong>
+      </>
+    );
+  }
+  if (stem.endsWith("＝□")) {
+    return (
+      <strong className="question-math">
+        {stem
+          .slice(0, -1)
+          .split(/([+＋−－×÷＝-])/)
+          .map((part, i) =>
+            i % 2 ? (
+              <span className="question-sign" key={i}>
+                {part}
+              </span>
+            ) : (
+              part
+            ),
+          )}
+        <span className="question-blank">□</span>
+      </strong>
+    );
+  }
+  return <strong className="question-focus">{stem}</strong>;
+}
 
 function Listen({ text }: { text: string }) {
   const [reading, setReading] = useState(false);
@@ -125,6 +186,8 @@ function refreshProgress() {
 }
 
 function Game({
+  player,
+  islands,
   plugin,
   task,
   exit,
@@ -140,6 +203,14 @@ function Game({
       "dino_bridge",
   );
   const [silent, mute] = useState(muted);
+  const progress = islands.find((p) => p.subject === plugin && p.mode === mode);
+  const [levels, setLevels] = useState(() =>
+    Object.fromEntries(
+      islands.filter((i) => i.subject === plugin).map((i) => [i.mode, i]),
+    ),
+  );
+  const currentLevel = levels[mode];
+  const [nextCount, setNextCount] = useState<number>();
   const [board, show] = useState<Board>();
   const [feedback, mark] = useState<Feedback>();
   const [tip, setTip] = useState("");
@@ -151,10 +222,15 @@ function Game({
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [run, start] = useState<{
+    count: number;
     seed: number;
     assignment?: Task;
     redo?: string[];
-  }>(() => ({ seed: Math.floor(Math.random() * 100000), assignment: task }));
+  }>(() => ({
+    seed: Math.floor(Math.random() * 100000),
+    assignment: task,
+    count: progress?.nextCount ?? 4,
+  }));
   const [finished, finish] = useState(false);
   const [stars, award] = useState(0);
   const [reload, again] = useState(0);
@@ -198,7 +274,7 @@ function Game({
         );
         return { items, answers: [] };
       }
-      return batchDrill(plugin, run.seed, run.assignment);
+      return batchDrill(plugin, run.seed, run.assignment, run.count);
     }
     load()
       .then((data) => {
@@ -236,8 +312,9 @@ function Game({
     fail("");
     setTip("");
     try {
-      pending.current = submitDrill(item.id, value);
+      pending.current = submitDrill(item.id, value, mode);
       const result = await pending.current;
+      if (result.game?.complete) setNextCount(result.game.nextCount);
       const updated = { ...item };
       if (result.correct) updated.matched = value;
       else {
@@ -269,13 +346,17 @@ function Game({
       play(
         !result.correct
           ? "wrong"
-          : mode === "bubble_pop" || mode === "fishing"
-            ? "pop"
-            : mode === "space_launch"
-              ? "launch"
-              : pairs || mode === "lego_tower"
-                ? "place"
-                : "right",
+          : mode === "fishing"
+            ? "splash"
+            : mode === "lego_tower"
+              ? "knock"
+              : mode === "bubble_pop"
+                ? "pop"
+                : mode === "space_launch"
+                  ? "launch"
+                  : pairs
+                    ? "place"
+                    : "right",
       );
     } catch (e) {
       fail((e as Error).message);
@@ -325,7 +406,22 @@ function Game({
     if (event.type === "pointerup" && start.moving && over)
       void answer(active, option);
   }
-  function restart(redo?: string[]) {
+  function restart(redo?: string[], nextMode = mode) {
+    if (nextCount)
+      setLevels((prev) => ({
+        ...prev,
+        [mode]: {
+          mode,
+          subject: plugin,
+          clears: (currentLevel?.clears ?? 0) + 1,
+          nextCount,
+        },
+      }));
+    const count =
+      nextMode === mode && nextCount
+        ? nextCount
+        : (levels[nextMode]?.nextCount ?? 4);
+    setNextCount(undefined);
     if (redo && pairs) setMode("dino_bridge");
     show(undefined);
     mark(undefined);
@@ -333,7 +429,7 @@ function Game({
     fail("");
     finish(false);
     award(0);
-    start({ seed: run.seed + 17, redo });
+    start({ seed: run.seed + 17, redo, count });
   }
   return (
     <section className="child stack game" data-mode={mode}>
@@ -377,7 +473,7 @@ function Game({
           redo={!!run.redo}
           choose={(next) => {
             setMode(next);
-            if (finished) restart();
+            if (finished) restart(undefined, next);
             localStorage.setItem("zhiya-game", next);
             chooser.current?.close();
           }}
@@ -389,6 +485,11 @@ function Game({
             className="star-trail"
             aria-label={`已完成 ${matched} / ${total}`}
           >
+            <b>
+              {run.redo
+                ? "再练"
+                : "第 " + ((currentLevel?.clears ?? 0) + 1) + " 关"}
+            </b>
             {board.items.map((item, i) => (
               <Star
                 key={i}
@@ -414,41 +515,60 @@ function Game({
                   />
                 ))}
               </div>
-              <Trophy className="game-trophy" size={92} fill="#ffcf45" />
+              <div className="island-prize">
+                <Buddy id={player.id} stars={player.starsCount} />
+                <Trophy className="game-trophy" size={64} fill="#ffcf45" />
+              </div>
               <h2 role="status">{endings[mode]}</h2>
+              <Listen
+                text={
+                  endings[mode] +
+                  "你完成了" +
+                  total +
+                  "道题！" +
+                  (missed.length
+                    ? "再练一次刚才的错题吧。"
+                    : "全部一次答对了！")
+                }
+              />
               <p>
                 首答正确 {total - missed.length} / {total} 题
                 {!run.redo && " · 获得 " + stars + " 颗星"}
               </p>
-              <div className="row">
-                {!!missed.length && (
-                  <button
-                    className="primary"
-                    onClick={() => restart(missed.map((q) => q.missedId!))}
-                  >
-                    <RefreshCw />
-                    再练错题
-                  </button>
-                )}
-                <button className="primary" onClick={() => restart()}>
-                  <RefreshCw />
-                  再来一轮
+              <div className="settlement-actions">
+                <button className="primary settlement-back" onClick={exit}>
+                  <ArrowLeft />
+                  回到今日清单
                 </button>
+                <div className="row settlement-secondary">
+                  {!!missed.length && (
+                    <button
+                      className="soft"
+                      onClick={() => restart(missed.map((q) => q.missedId!))}
+                    >
+                      <RefreshCw />
+                      再练错题
+                    </button>
+                  )}
+                  <button className="soft" onClick={() => restart()}>
+                    <RefreshCw />
+                    {nextCount ? "下一关 · " + nextCount + " 题" : "再来一轮"}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
             <div className="round stack">
-              <div className="line">
-                <h2 className="stem">
-                  {pairs ? (
-                    <span role="status" className="pair-prompt">
-                      {plugin === "math.calc_choice"
-                        ? "算式找答案"
-                        : "拼音和词语配一对"}
-                    </span>
-                  ) : (
-                    question?.stem
-                  )}
+              {(pairs || mode === "bubble_pop") && (
+                <RewardBurst feedback={feedback} />
+              )}
+              <div className="question-board">
+                <h2 className="stem" aria-live="polite" aria-atomic="true">
+                  <Question
+                    stem={question?.stem ?? ""}
+                    plugin={plugin}
+                    pairs={pairs}
+                  />
                 </h2>
                 <Listen
                   key={mode + active + !!feedback}
@@ -461,7 +581,8 @@ function Game({
               </div>
               {(mode === "dino_bridge" || mode === "lego_tower") && (
                 <div ref={stack} className="tower-target">
-                  <Stage
+                  <Playfield
+                    key={mode}
                     mode={mode}
                     total={total}
                     value={matched}

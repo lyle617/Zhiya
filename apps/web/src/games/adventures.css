@@ -44,39 +44,33 @@
 .adv-stage--fishing {
   touch-action: none;
   cursor: crosshair;
-  background: linear-gradient(
-    180deg,
-    #dff7ff 0%,
-    #b1ecfc 17%,
-    #35b3dc 19.5%,
-    #1888b8 47%,
-    #0e5a8a 77%,
-    #083559 100%
-  );
+  background: url("/islands/reef.webp") center bottom / 100% 81% no-repeat, linear-gradient(#91deff,#e6f9ff 18%,#0677a8 20%);
 }
 
 .adv-stage--space {
   touch-action: manipulation;
-  background:
-    radial-gradient(
-      ellipse 62% 48% at 24% 26%,
-      rgba(124, 58, 237, 0.3),
-      transparent 72%
-    ),
-    radial-gradient(
-      ellipse 56% 44% at 78% 34%,
-      rgba(14, 165, 233, 0.24),
-      transparent 70%
-    ),
-    linear-gradient(180deg, #070d24 0%, #101d4b 54%, #1b2d6b 86%, #13204c 100%);
+  background: #101d4b url("/islands/cosmos.webp") center / 100% 100% no-repeat;
 }
 
+.adv-phaser-host,
 .adv-backdrop,
 .adv-overlay {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+
+.adv-phaser-host {
+  z-index: 1;
+  overflow: hidden;
+}
+
+.adv-phaser-host canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
   pointer-events: none;
 }
 
@@ -92,7 +86,7 @@
 }
 
 .adv-overlay {
-  z-index: 4;
+  z-index: 2;
 }
 
 /* ================= AMBIENT SCENE ANIMATIONS ================= */
@@ -388,8 +382,21 @@
   animation: none;
 }
 
+.adv-entity-art-slot {
+  display: block;
+  width: var(--adv-art-w, 88px);
+  height: var(--adv-art-h, 54px);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.adv-stage.is-phaser-ready .adv-fish-body,
+.adv-stage.is-phaser-ready .adv-planet-body {
+  animation: none;
+}
+
 .adv-fish-art {
-  width: clamp(78px, 14vw, 108px);
+  width: var(--adv-art-w, clamp(78px, 14vw, 108px));
   height: auto;
   display: block;
   overflow: visible;
@@ -419,8 +426,8 @@
 /* Caught fish leaps right up under the boat! */
 .adv-fish.is-right {
   left: 50% !important;
-  top: 33% !important;
-  transform: translate(-50%, -50%) scale(1.1);
+  top: 37% !important;
+  transform: translate(-50%, -50%) scale(1.08);
   transition:
     left 0.38s cubic-bezier(0.18, 0.89, 0.32, 1.18),
     top 0.38s cubic-bezier(0.18, 0.89, 0.32, 1.18),
@@ -475,7 +482,7 @@
 }
 
 .adv-planet-art {
-  width: clamp(68px, 12.5vw, 94px);
+  width: var(--adv-art-w, clamp(68px, 12.5vw, 94px));
   height: auto;
   display: block;
   overflow: visible;

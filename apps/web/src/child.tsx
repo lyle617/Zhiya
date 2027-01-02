@@ -13,7 +13,9 @@ import {
   Volume2,
   Square,
   LoaderCircle,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   ArrowLeft,
   Play,
   Printer,
@@ -23,6 +25,7 @@ import {
   Clock3,
   Target,
   Puzzle,
+  Gamepad2,
 } from "lucide-react";
 import {
   type Task,
@@ -39,6 +42,7 @@ import {
   localDay,
   useView,
 } from "./api";
+import { isFreeDrill, isLinkedPaperSubtask } from "./workbench-helpers";
 
 function formatDuration(seconds: number) {
   if (seconds < 60) return Math.max(1, seconds) + " 秒";
@@ -662,6 +666,68 @@ export function Study({
     attempts.some((a) => a && localDay(a.at) !== todayKey);
 
   if (summary) {
+    const passedItems = task.items.flatMap((q, i) =>
+      needsCorrection(attempts[i])
+        ? []
+        : [{ index: i, item: q, attempt: attempts[i] }],
+    );
+
+    const renderSummaryRow = (
+      q: Task["items"][number],
+      i: number,
+      a: Task["progress"][number] | undefined,
+    ) => {
+      const waiting = needsCorrection(a);
+      const solved = Boolean(a?.correct || a?.correction);
+      const wordText =
+        q.dictation && solved
+          ? `（${a?.correction?.value || q.answer || a?.value || ""}）`
+          : "";
+      return (
+        <div className="summary-row" key={i}>
+          <div>
+            <b>
+              第 {i + 1} 题 · {q.stem}
+              {wordText}
+            </b>
+            {q.cropFile && (
+              <CropPreview
+                key={`summary-${task.id}-${i}`}
+                childId={task.child}
+                file={q.cropFile}
+              />
+            )}
+            {a && (
+              <small>
+                {a.correct
+                  ? `首答「${a.value}」· 正确${a.help ? "（用过提示）" : ""}`
+                  : a.correction
+                    ? `首答「${a.value}」→ 订正「${a.correction.value}」`
+                    : `首答「${a.value}」· 待订正`}
+                {localDay(a.at) !== todayKey && ` · ${localDay(a.at)}`}
+              </small>
+            )}
+          </div>
+          {waiting ? (
+            <button
+              className="primary summary-fix-btn"
+              onClick={() => {
+                setFromSummary(true);
+                goQuestion(i, true);
+              }}
+            >
+              <Target size={18} />
+              去订正
+            </button>
+          ) : (
+            <span className="task-badge done">
+              {a?.correct ? "首答对" : "已订正"}
+            </span>
+          )}
+        </div>
+      );
+    };
+
     return (
       <section className="study stack study-summary">
         <div className="line">
@@ -670,16 +736,14 @@ export function Study({
             回今日清单
           </button>
           <span className="row">
-            {selfTask && <span className="task-badge self">自选练习</span>}
-            {hasCrossDay && (
-              <span className="task-badge crossday">跨天完成</span>
-            )}
+            {selfTask && <span className="task-badge self">自选</span>}
+            {hasCrossDay && <span className="task-badge crossday">跨天</span>}
             <span className="muted">
               <Clock3
                 size={15}
                 style={{ display: "inline", verticalAlign: "-2px" }}
               />{" "}
-              本次用时 {formatDuration(sessionSeconds)}
+              {formatDuration(sessionSeconds)}
             </span>
           </span>
         </div>
@@ -690,107 +754,94 @@ export function Study({
           }
           role="status"
         >
-          <h2>
-            {pendingItems.length ? <Target /> : <CheckCircle2 />}
-            {task.title} · 本组完成小结
-          </h2>
-          <p>
-            {pendingItems.length
-              ? `全部 ${task.items.length} 题已作答，还有 ${pendingItems.length} 道错题可以马上订正。`
-              : correctedCount > 0
-                ? `全部 ${task.items.length} 题已完成，首答错题也都订正通过啦！`
-                : `全部 ${task.items.length} 题一次答对，做得真扎实！`}
-          </p>
-        </div>
-
-        <div className="summary-metrics" aria-label="作答统计汇总">
-          <div>
-            <strong>{firstRightCount}</strong>
-            <small>首答答对</small>
+          <div className="line">
+            <h2>
+              {pendingItems.length ? <Target /> : <CheckCircle2 />}
+              {task.title}
+            </h2>
+            <span
+              className={
+                "task-badge " + (pendingItems.length ? "pending" : "done")
+              }
+            >
+              {pendingItems.length
+                ? `待订正 ${pendingItems.length} 题`
+                : "本组完成"}
+            </span>
           </div>
-          <div className="metric-corrected">
-            <strong>{correctedCount}</strong>
-            <small>已订正</small>
+          <div className="summary-stat-chips" aria-label="作答统计汇总">
+            <span>
+              首答对 <b>{firstRightCount}</b> / {task.items.length}
+            </span>
+            {correctedCount > 0 && (
+              <span className="stat-corrected">
+                已订正 <b>{correctedCount}</b>
+              </span>
+            )}
+            {pendingItems.length > 0 && (
+              <span className="stat-pending">
+                待订正 <b>{pendingItems.length}</b>
+              </span>
+            )}
           </div>
-          <div className="metric-pending">
-            <strong>{pendingItems.length}</strong>
-            <small>待订正</small>
-          </div>
-        </div>
-
-        <div className="summary-actions">
-          {pendingItems.length > 0 ? (
-            <>
-              <button
-                className="primary"
-                onClick={() => {
-                  setFromSummary(true);
-                  goQuestion(pendingItems[0].index, true);
-                }}
-              >
-                <Target />
-                现在订正（{pendingItems.length} 题）
+          <div className="summary-actions">
+            {pendingItems.length > 0 ? (
+              <>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setFromSummary(true);
+                    goQuestion(pendingItems[0].index, true);
+                  }}
+                >
+                  <Target />
+                  立即订正（{pendingItems.length} 题）
+                </button>
+                <button className="soft" onClick={leaveStudy}>
+                  先回今日清单
+                </button>
+              </>
+            ) : (
+              <button className="primary" onClick={leaveStudy}>
+                <CheckCircle2 />
+                返回今日清单
               </button>
-              <button className="soft" onClick={leaveStudy}>
-                先回今日清单
-              </button>
-            </>
-          ) : (
-            <button className="primary" onClick={leaveStudy}>
-              <CheckCircle2 />
-              返回今日清单
-            </button>
-          )}
+            )}
+          </div>
         </div>
 
-        <div className="summary-list" aria-label="逐题作答明细">
-          {task.items.map((q, i) => {
-            const a = attempts[i];
-            const waiting = needsCorrection(a);
-            const solved = Boolean(a?.correct || a?.correction);
-            const wordText =
-              q.dictation && solved
-                ? `（${a?.correction?.value || q.answer || a?.value || ""}）`
-                : "";
-            return (
-              <div className="summary-row" key={i}>
-                <div>
-                  <b>
-                    第 {i + 1} 题 · {q.stem}
-                    {wordText}
-                  </b>
-                  {a && (
-                    <small>
-                      {a.correct
-                        ? `首答「${a.value}」· 首答正确${a.help ? "（用过提示）" : ""}`
-                        : a.correction
-                          ? `首答「${a.value}」→ 已订正「${a.correction.value}」`
-                          : `首答「${a.value}」· 待订正`}
-                      {localDay(a.at) !== todayKey &&
-                        ` · ${localDay(a.at)} 作答`}
-                    </small>
-                  )}
-                </div>
-                {waiting ? (
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      setFromSummary(true);
-                      goQuestion(i, true);
-                    }}
-                  >
-                    <Target size={18} />
-                    去订正
-                  </button>
-                ) : (
-                  <span className="task-badge done">
-                    {a?.correct ? "首答正确" : "已订正"}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        {pendingItems.length > 0 && (
+          <div className="summary-list" aria-label="待订正原题">
+            <h3 className="summary-subhead">待订正原题</h3>
+            {pendingItems.map(({ item: q, index: i, attempt }) =>
+              renderSummaryRow(q, i, attempt),
+            )}
+          </div>
+        )}
+
+        {(pendingItems.length === 0
+          ? task.items.length > 0
+          : passedItems.length > 0) && (
+          <details
+            className="summary-details"
+            open={pendingItems.length === 0 && correctedCount > 0}
+          >
+            <summary>
+              {pendingItems.length > 0
+                ? `查看已通过原题（${passedItems.length} 题）`
+                : `查看本组原题（共 ${task.items.length} 题${
+                    correctedCount > 0 ? `，含 ${correctedCount} 题订正` : ""
+                  }）`}
+            </summary>
+            <div className="summary-list" aria-label="本组原题明细">
+              {pendingItems.length > 0
+                ? passedItems.map(({ item: q, index: i, attempt }) =>
+                    renderSummaryRow(q, i, attempt),
+                  )
+                : task.items.map((q, i) => renderSummaryRow(q, i, attempts[i]))}
+            </div>
+          </details>
+        )}
       </section>
     );
   }
@@ -1292,6 +1343,7 @@ export function Study({
 }
 
 export function ChildHome({
+  islands,
   child,
   tasks,
   today,
@@ -1304,6 +1356,7 @@ export function ChildHome({
   child: Profile;
   tasks: Task[];
   today: string;
+  islands: State["islands"];
   open: (id: string) => void;
   elapsed: number;
   start: (s: string) => void;
@@ -1312,28 +1365,62 @@ export function ChildHome({
 }) {
   const { navigate } = useView();
   const [showAllTasks, setShowAllTasks] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const myTasks = tasks.filter((t) => t.child === child.id);
-  const visible = myTasks.filter((t) => t.day === today || !completed(t));
+  // 自由闯关记录仅用于学情与回执，不作为孩子端待完成派单
+  const visible = myTasks.filter(
+    (t) => (t.day === today || !completed(t)) && !isFreeDrill(t),
+  );
   const paperTasks = visible.filter((t) => t.kind === "print");
-  const gradedPaperTasks = visible.filter((t) => t.kind === "paper");
+  const paperToWrite = paperTasks.filter(
+    (task) => task.paperStatus !== "partial" && !completed(task),
+  );
+  const gradedPaperTasks = visible.filter(
+    (t) =>
+      t.kind === "paper" &&
+      (!isLinkedPaperSubtask(t) || t.progress.some(needsCorrection)),
+  );
+  const waiting = visible.filter(
+    (t) => t.written === t.items.length && !t.progress.length,
+  );
   const screenTasks = visible.filter(
-    (t) => t.kind !== "print" && t.kind !== "paper",
+    (t) => t.kind !== "print" && t.kind !== "paper" && !waiting.includes(t),
   );
 
   const hasProgress = (t: Task) =>
     Boolean(
       t.started ||
+      t.written ||
       t.solvedCount ||
       t.progress.length ||
       localStorage.getItem(t.id + "-0"),
     );
 
-  const unfinishedScreen = screenTasks.filter((t) => !completed(t));
-  const unfinishedParent = unfinishedScreen.filter((t) => !t.self);
+  // 待办优先排序：进行中/往日未完 -> 未开始派单 -> 未开始自选 -> 已做完但待订正 -> 已全部完成
+  const taskRank = (t: Task) => {
+    const isDone = completed(t);
+    if (!isDone) {
+      const active = hasProgress(t) || t.day !== today;
+      if (active && !t.self) return 0;
+      if (active && t.self) return 1;
+      if (!t.self) return 2;
+      return 3;
+    }
+    return t.progress.some(needsCorrection) ? 4 : 5;
+  };
+  const sortedScreenTasks = [...screenTasks].sort(
+    (a, b) => taskRank(a) - taskRank(b) || a.created - b.created,
+  );
+  const unfinishedScreen = sortedScreenTasks.filter((t) => !completed(t));
+  const spotlight = unfinishedScreen[0];
   const resume =
-    unfinishedParent.find((t) => hasProgress(t) || t.day !== today) ??
-    unfinishedScreen.find((t) => hasProgress(t) || t.day !== today);
-  const spotlight = resume ?? unfinishedParent[0] ?? unfinishedScreen[0];
+    spotlight && (hasProgress(spotlight) || spotlight.day !== today)
+      ? spotlight
+      : undefined;
+  // 去重首项：已在顶部主卡片展示的 spotlight 不再在下方列表重复出现
+  const remainingScreenTasks = spotlight
+    ? sortedScreenTasks.filter((t) => t.id !== spotlight.id)
+    : sortedScreenTasks;
   const doneScreenCount = screenTasks.filter(completed).length;
 
   const usedMin = Math.floor(elapsed / 60);
@@ -1345,8 +1432,10 @@ export function ChildHome({
   }
 
   const displayedScreenTasks = showAllTasks
-    ? screenTasks
-    : screenTasks.slice(0, 4);
+    ? remainingScreenTasks
+    : remainingScreenTasks.slice(0, 4);
+  const hasUnfinishedChecklist = unfinishedScreen.length > 0;
+  const showGameMap = !hasUnfinishedChecklist || mapExpanded;
 
   return (
     <div className="child stack">
@@ -1368,7 +1457,15 @@ export function ChildHome({
       </div>
 
       <Guide child={child.id} step="childHome">
-        {spotlight ? "我们一起做第一题吧！" : "想练一练吗？可以自己选一项。"}
+        {resume
+          ? "上次做到一半，接着做吧！"
+          : spotlight
+            ? "我们一起做第一题吧！"
+            : pending
+              ? "先把错题改一改吧！"
+              : waiting.length
+                ? "听写交好啦，等家长看一看。"
+                : "想练一练吗？可以自己选一项。"}
       </Guide>
 
       <section className="sheet stack checklist" aria-label="今日伴学清单">
@@ -1382,7 +1479,11 @@ export function ChildHome({
               ? `${doneScreenCount} / ${screenTasks.length}`
               : paperTasks.length
                 ? `纸卷 ${paperTasks.length} 份`
-                : "暂无任务"}
+                : waiting.length
+                  ? "等家长核对"
+                  : pending
+                    ? "待订正"
+                    : "暂无任务"}
           </b>
         </div>
 
@@ -1394,6 +1495,11 @@ export function ChildHome({
           />
         )}
 
+        {waiting.map((t) => (
+          <p key={t.id} className="tip">
+            {t.title} · 已写好，等家长核对
+          </p>
+        ))}
         {spotlight ? (
           <div className="child-spotlight stack">
             <div>
@@ -1413,7 +1519,7 @@ export function ChildHome({
               <p className="muted">
                 {labels[spotlight.kind]} ·{" "}
                 {hasProgress(spotlight)
-                  ? `已完成 ${spotlight.solvedCount ?? spotlight.progress.length} / ${spotlight.items.length} 题`
+                  ? `已完成 ${spotlight.solvedCount ?? (spotlight.written || spotlight.progress.length)} / ${spotlight.items.length} 题`
                   : `共 ${spotlight.items.length} 题`}
               </p>
             </div>
@@ -1435,23 +1541,25 @@ export function ChildHome({
               <p>
                 {pending > 0
                   ? `还有 ${pending} 道错题待订正，订正完记得看看远处休息眼睛。`
-                  : paperTasks.some((t) => !completed(t))
-                    ? `还有 ${paperTasks.filter((t) => !completed(t)).length} 份纸质巩固卷请在纸面完成。`
+                  : paperToWrite.length
+                    ? `还有 ${paperToWrite.length} 份练习要写在纸上。`
                     : "已经完成今天的练习，去喝口水、看看远处休息一下吧。"}
               </p>
             </div>
           </div>
-        ) : paperTasks.length > 0 ? (
+        ) : paperToWrite.length > 0 ? (
           <div className="status-banner paper" role="status">
             <Printer size={26} />
             <div>
-              <strong>今天有 {paperTasks.length} 份纸质巩固卷待纸面完成</strong>
+              <strong>今天有 {paperToWrite.length} 份练习要写在纸上</strong>
               <p>
                 纸质巩固卷不在屏幕上作答，请在打印好的纸卷上写完后交给家长拍照核对。
               </p>
             </div>
           </div>
-        ) : (
+        ) : waiting.length ||
+          paperTasks.length ||
+          gradedPaperTasks.length ? null : (
           <div className="status-banner" role="status">
             <BookOpen size={24} />
             <div>
@@ -1462,6 +1570,14 @@ export function ChildHome({
               </p>
             </div>
           </div>
+        )}
+
+        {remainingScreenTasks.length > 0 && spotlight && (
+          <p className="muted list-subhead">
+            {unfinishedScreen.length > 1
+              ? `接下来还有 ${unfinishedScreen.length - 1} 项待完成`
+              : "已完成项"}
+          </p>
         )}
 
         {displayedScreenTasks.map((t) => {
@@ -1516,7 +1632,7 @@ export function ChildHome({
           );
         })}
 
-        {screenTasks.length > 4 && (
+        {remainingScreenTasks.length > 4 && (
           <button
             type="button"
             className="link"
@@ -1524,7 +1640,7 @@ export function ChildHome({
           >
             {showAllTasks
               ? "收起部分任务"
-              : `查看其余 ${screenTasks.length - 4} 项任务`}
+              : `查看其余 ${remainingScreenTasks.length - 4} 项任务`}
           </button>
         )}
 
@@ -1616,7 +1732,53 @@ export function ChildHome({
         )}
       </section>
 
-      <DrillLinks childId={child.id} />
+      {showGameMap ? (
+        <div className="stack game-map-wrap">
+          {hasUnfinishedChecklist && (
+            <div className="line game-map-bar">
+              <span className="muted">
+                还有 {unfinishedScreen.length} 项待办未完成，闯关完记得回清单哦
+              </span>
+              <button
+                type="button"
+                className="soft compact-btn"
+                onClick={() => setMapExpanded(false)}
+              >
+                <ChevronUp size={17} />
+                收起地图
+              </button>
+            </div>
+          )}
+          <DrillLinks
+            childId={child.id}
+            stars={child.starsCount}
+            islands={islands}
+          />
+        </div>
+      ) : (
+        <section className="sheet game-map-teaser" aria-label="互动闯关地图">
+          <div className="game-map-teaser-main">
+            <span className="mini teal">
+              <Gamepad2 />
+            </span>
+            <div>
+              <h2>互动闯关地图</h2>
+              <p className="muted">
+                先完成上方 {unfinishedScreen.length} 项待办，也可以点开自由闯关
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="soft compact-btn"
+            aria-expanded={false}
+            onClick={() => setMapExpanded(true)}
+          >
+            <ChevronDown size={17} />
+            展开地图
+          </button>
+        </section>
+      )}
       <section className="sheet stack self-section" aria-label="自选本册练习">
         <div className="line">
           <h2>

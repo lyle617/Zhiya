@@ -28,11 +28,37 @@ export function toggleMute() {
   else enableSound();
   return value;
 }
-export function play(cue: Cue) {
+export function play(cue: Cue | "knock" | "splash") {
   const ctx = context;
   if (!ctx || muted()) return;
   try {
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (cue === "knock" || cue === "splash") {
+      const wooden = cue === "knock";
+      const duration = wooden ? 0.14 : 0.38;
+      const buffer = ctx.createBuffer(
+        1,
+        Math.floor(duration * ctx.sampleRate),
+        ctx.sampleRate,
+      );
+      const samples = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) {
+        const time = i / ctx.sampleRate;
+        const noise = Math.random() * 2 - 1;
+        samples[i] = wooden
+          ? (0.3 * Math.sin(2 * Math.PI * 270 * time) + noise * 0.12) *
+            Math.exp(-time * 38)
+          : noise * 0.09 * Math.exp(-time * 9);
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = wooden ? 950 : 3000;
+      source.connect(filter).connect(ctx.destination);
+      source.start();
+      return;
+    }
     notes[cue].forEach((hz, i) => {
       const tone = ctx.createOscillator(),
         volume = ctx.createGain();

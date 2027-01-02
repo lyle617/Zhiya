@@ -5,12 +5,15 @@ const dateFormat = new Intl.DateTimeFormat("en-CA", {
 });
 export const dayOf = (at: number) => dateFormat.format(at);
 import { schedule, Rating, type Card } from "@zhiya/fsrs-engine";
+import { drillNames, type DrillType } from "@zhiya/shared";
 type Snapshot = {
   id: string;
   child: string;
   title: string;
   items: string;
   progress: string;
+  kind?: string;
+  origin?: "free_drill" | "assigned_drill";
 };
 export type Attempt = {
   value: string;
@@ -25,6 +28,8 @@ type Item = {
   voice?: string;
   level?: string;
   type?: string;
+  subject?: string;
+  pluginType?: string;
 };
 type Unit = {
   id: string;
@@ -43,6 +48,8 @@ type Evidence = {
   help: boolean | null;
   independent: boolean;
   corrected: boolean;
+  correctionAt?: number;
+  repeat?: boolean;
   reviewed: boolean;
 };
 type Event = { task: string; index: number; item: Item; attempt: Attempt };
@@ -51,9 +58,39 @@ type Group = {
   title: string;
   unit: string;
   dictation: boolean;
+  subject?: string;
+  pluginType?: string;
+  freePractice: boolean;
   events: Event[];
   active: string | null;
 };
+
+function isDrillUnit(unit: string, pluginType?: string) {
+  return (
+    unit in drillNames ||
+    (!!pluginType && unit === pluginType)
+  );
+}
+
+function inferSubject(unit: string, pluginType?: string, explicit?: string) {
+  if (explicit && explicit !== "历史记录") return explicit;
+  const key = pluginType || unit;
+  if (
+    key.startsWith("cn.") ||
+    key.startsWith("chinese.") ||
+    key.startsWith("zh") ||
+    key.startsWith("sample.zh")
+  )
+    return "语文";
+  if (
+    key.startsWith("math.") ||
+    key.startsWith("cnm_") ||
+    key.startsWith("sample.math")
+  )
+    return "数学";
+  if (key.startsWith("en.")) return "英语";
+  return undefined;
+}
 
 export function dictationItem(unit: string, voice: string, index: number) {
   return {
@@ -97,9 +134,10 @@ function evaluate(
     const { at, correct, help, correction } = attempt;
     const day = dayOf(at);
     const key = identity(item);
-    const independent = correct && help === false && !seen.has(key);
+    const repeat = seen.has(key);
+    const independent = correct && help === false && !repeat;
     seen.add(key);
-    const entry = {
+    const entry: Evidence = {
       task,
       index,
       at,
@@ -107,6 +145,8 @@ function evaluate(
       help,
       independent,
       corrected: !!correction,
+      ...(correction ? { correctionAt: correction.at } : {}),
+      ...(repeat ? { repeat: true } : {}),
       reviewed: false,
     };
     evidence.push(entry);
@@ -145,25 +185,35 @@ function evaluate(
     unused.find((q) => q.type === last.type) ??
     unused[0];
   if (pending) due = null;
+  const unmappedDrill =
+    !unit && (group.freePractice || isDrillUnit(group.unit, group.pluginType));
+  const curriculumBound = !unmappedDrill;
+  const drillTitle =
+    group.unit in drillNames ? drillNames[group.unit as DrillType] : undefined;
+  const resolvedSubject =
+    unit?.subject ||
+    inferSubject(group.unit, group.pluginType, group.subject) ||
+    "历史记录";
   const goal = {
     child,
     unit: group.unit,
     dictation,
-    title: unit?.title || group.title,
-    subject: unit?.subject || "历史记录",
+    title: unit?.title || drillTitle || group.title,
+    subject: resolvedSubject,
     grade: unit?.grade || 0,
     term: unit?.term || "",
+    curriculumBound,
     pending,
     corrected,
     days: [...days],
-    mastered: days.size >= 2,
-    due,
-    dueNow: !!due && due <= today,
-    hasNew: !!next,
-    active,
+    mastered: curriculumBound && days.size >= 2,
+    due: curriculumBound ? due : null,
+    dueNow: curriculumBound && !!due && due <= today,
+    hasNew: curriculumBound && !!next,
+    active: curriculumBound ? active : null,
     evidence,
   };
-  return { goal, next };
+  return { goal, next: curriculumBound ? next : undefined };
 }
 
 export function evaluateGrowth(
@@ -188,10 +238,20 @@ export function evaluateGrowth(
           title: row.title,
           unit: item.unit,
           dictation,
+          subject: item.subject,
+          pluginType: item.pluginType,
+          freePractice:
+            row.origin === "free_drill" ||
+            isDrillUnit(item.unit, item.pluginType),
           events: [],
           active: null,
         };
         groups.set(key, group);
+      } else {
+        group.subject ??= item.subject;
+        group.pluginType ??= item.pluginType;
+        if (row.origin !== "free_drill" && !isDrillUnit(item.unit, item.pluginType))
+          group.freePractice = false;
       }
       if (progress[index])
         group.events.push({
@@ -200,7 +260,7 @@ export function evaluateGrowth(
           item,
           attempt: progress[index],
         });
-      else group.active ??= row.id;
+      else if (row.origin !== "free_drill") group.active ??= row.id;
     });
   }
   return [...groups.values()]

@@ -1,0 +1,237 @@
+@layer components {
+  .paper-dictation {
+    max-width: 760px;
+    margin: 0 auto;
+  }
+
+  .paper-dictation-stage {
+    background: #fcfaf5;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 20px;
+    text-align: center;
+    gap: 16px;
+  }
+
+  .paper-dictation-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 auto;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: var(--purple-bg);
+    color: var(--purple);
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  .paper-dictation-stem {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 750;
+    color: var(--ink);
+    line-height: 1.4;
+  }
+
+  .paper-dictation-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .paper-dictation-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 6px;
+  }
+
+  .paper-dictation-actions > button {
+    min-height: 62px;
+    font-size: 19px;
+    font-weight: 700;
+    border-radius: 14px;
+  }
+
+  .paper-dictation-listen {
+    background: var(--blue-bg);
+    color: var(--blue);
+    border: 1.5px solid #bfd8f5;
+  }
+
+  .paper-dictation-listen[aria-pressed="true"] {
+    background: #dcebff;
+    border-color: var(--blue);
+  }
+
+  .paper-dictation-waiting {
+    background: linear-gradient(135deg, #f3faf6, #e7f4ed);
+    border: 1.5px solid #b5dac4;
+    border-radius: 16px;
+    padding: 24px 20px;
+    color: #1c533a;
+  }
+
+  .paper-dictation-waiting h2 {
+    color: #1c533a;
+    font-size: 22px;
+  }
+
+  .paper-dictation-relisten {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 14px 16px;
+  }
+
+  .paper-dictation-mode-note {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  /* Parent review table inside Receipt */
+  .dictation-review {
+    background: #fffdf8;
+    border: 1.5px solid #e7cf9e;
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+
+  .dictation-review.is-calm {
+    background: #fbfaf6;
+    border-color: var(--border);
+  }
+
+  .dictation-review.is-done {
+    background: var(--sage-bg);
+    border-color: #b7dcc8;
+    color: #1c533a;
+  }
+
+  .dictation-review-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .dictation-review-row {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .dictation-review-row.is-right {
+    border-color: #b7dcc8;
+    background: #f9fdfb;
+  }
+
+  .dictation-review-row.is-wrong {
+    border-color: #ebb9b9;
+    background: #fffafa;
+  }
+
+  .dictation-review-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .dictation-review-word {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .dictation-review-word strong {
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+
+  .dictation-review-judge {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .dictation-review-judge button {
+    min-height: 44px;
+    padding: 6px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .dictation-review-judge button.btn-right[aria-pressed="true"] {
+    background: var(--sage-bg);
+    border-color: var(--sage);
+    color: #1f5c41;
+  }
+
+  .dictation-review-judge button.btn-wrong[aria-pressed="true"] {
+    background: var(--red-bg);
+    border-color: #df9a9a;
+    color: var(--red-ink);
+  }
+
+  .dictation-review-wrong {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .dictation-review-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dictation-review-chips button {
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    background: #f6f2e9;
+    border: 1px solid var(--border);
+    color: var(--ink);
+  }
+
+  .dictation-review-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+  }
+
+  @media (max-width: 600px) {
+    .paper-dictation-actions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .paper-dictation-stem {
+      font-size: 24px;
+    }
+
+    .dictation-review {
+      padding: 15px 14px;
+    }
+
+    .dictation-review-footer > button.primary {
+      width: 100%;
+    }
+  }
+}

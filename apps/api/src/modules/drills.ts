@@ -6,7 +6,12 @@ import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, type Services } from "../context.ts";
 import { openGame, advanceGame, type GamePayload } from "./games.ts";
-import { InputError, PracticePluginMeta, drillType } from "@zhiya/shared";
+import {
+  InputError,
+  PracticePluginMeta,
+  drillType,
+  gameMode,
+} from "@zhiya/shared";
 import { termsFor } from "./kb.ts";
 import { registry, type Payload, briefTips } from "@zhiya/practice-plugins";
 
@@ -22,6 +27,7 @@ const generate = z.object({
   retryId: z.string().uuid().optional(),
 });
 const submit = z.object({
+  mode: gameMode.optional(),
   childId: z.string().uuid().optional(),
   id: z.string().uuid(),
   answer: z.string().max(300),
@@ -143,6 +149,7 @@ export function drills({ db, transaction, scope }: Services) {
         options: payload.options,
         errors: payload.errors,
         retry: !!retryMistake,
+        ...(input.unit ? { unit: input.unit } : {}),
       };
       db.prepare(
         "INSERT INTO drill_rounds(id,child_id,plugin_type,payload_json,mistake_id,started_at) VALUES(?,?,?,?,?,?)",
@@ -200,10 +207,14 @@ export function drills({ db, transaction, scope }: Services) {
                   : "逐字拼读，检查声母、韵母和声调。")),
           };
         }
-        if (existing?.result_json)
+        if (existing?.result_json) {
+          const { submittedAt: _at, ...saved } = JSON.parse(
+            String(existing.result_json),
+          );
           return existing.answer === input.answer
-            ? c.json(feedback(JSON.parse(String(existing.result_json))))
+            ? c.json(feedback(saved))
             : c.json({ error: "已经提交" }, 409);
+        }
         const verdict = plugin.verify(payload, input.answer);
         let mistakeId = row.mistakeId;
         const now = Date.now();
@@ -279,11 +290,17 @@ export function drills({ db, transaction, scope }: Services) {
           input.answer,
           mistakeId,
           verdict.correct,
+          input.mode,
         );
         const result = feedback({ ...verdict, mistakeId, state, game });
         db.prepare(
           "UPDATE drill_rounds SET answer=?,result_json=? WHERE id=? AND child_id=?",
-        ).run(input.answer, JSON.stringify(result), input.id, child);
+        ).run(
+          input.answer,
+          JSON.stringify({ ...result, submittedAt: now }),
+          input.id,
+          child,
+        );
         return c.json(result);
       });
     });

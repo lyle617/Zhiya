@@ -7,11 +7,24 @@ import { randomUUID } from "node:crypto";
 import type { Env } from "../middleware/auth.ts";
 import { courses, units, dateKey, type Services } from "../context.ts";
 import { InputError } from "@zhiya/shared";
-import { profile, ChildProfile, gradeTrack } from "@zhiya/shared";
-import type { TaskRow } from "../db/client.ts";
+import {
+  profile,
+  ChildProfile,
+  gradeTrack,
+  gameMode,
+  drillType,
+} from "@zhiya/shared";
 import { publicItem, bank } from "../questions.ts";
 import { summarize } from "../growth.ts";
-import type { PaperLine } from "../paper.ts";
+import { dictationStatus } from "./dictation.ts";
+import { paperProgress } from "../paper-progress.ts";
+import {
+  loadActiveUnifiedTasks,
+  loadUnifiedTasks,
+  subjectOfUnit,
+  toGrowthSnapshots,
+  type UnifiedTask,
+} from "../learning-records.ts";
 export function family({
   db,
   all,
@@ -21,42 +34,47 @@ export function family({
   canShowExample,
   lastGuide,
 }: Services) {
-  function present(snapshots: TaskRow[], role: string | null) {
+  function present(snapshots: UnifiedTask[], role: string | null) {
+    const sheets = new Map(
+      snapshots.some((t) => t.kind === "print")
+        ? paperProgress(db, snapshots[0].child).map(
+            (p) => [p.taskId, p] as const,
+          )
+        : [],
+    );
     const paperStatus = db.prepare(
       "SELECT status FROM generated_papers WHERE id=? AND child_id=?",
     );
-    const gameProgress = db.prepare(
-      `SELECT count(json_extract(card.value, '$.first')) AS attempts,
-              count(*) FILTER (WHERE json_extract(card.value, '$.first.correct')
-                OR json_extract(card.value, '$.first.correction') IS NOT NULL) AS solved
-       FROM drill_games g, json_each(g.cards_json) card
-       WHERE g.task_id=? AND g.child_id=?`,
-    );
     return snapshots.map((t) => {
-      const items = JSON.parse(t.items);
-      const progress = JSON.parse(t.progress);
-      const game =
-        t.kind === "interactive_drill" && progress.length < items.length
-          ? gameProgress.get(t.id, t.child)
-          : undefined;
+      const items = t.items;
+      const progress = t.progress;
+      const sheet = sheets.get(t.id);
+      const written =
+        t.kind === "dictation" ? dictationStatus(db, t.id) : undefined;
       return {
         id: t.id,
         child: t.child,
         day: t.day,
         kind: t.kind,
-        self: items[0]?.self === true,
+        origin: t.origin,
+        plannedCount: t.plannedCount,
+        written,
+        paperId: !role
+          ? (sheet?.id ??
+            (items[0]?.printTask ? items[0]?.sourcePaper : undefined))
+          : undefined,
+        paperResolved: sheet ? sheet.total - sheet.pending : undefined,
+        paperIgnored: sheet?.ignored,
+        paperMissing: sheet?.missing.length,
+        self: t.self === true || items[0]?.self === true,
         paperStatus:
           t.kind === "print"
             ? paperStatus.get(t.id, t.child)?.status
             : undefined,
-        pluginType: items[0]?.pluginType,
-        gameMode: items[0]?.gameMode,
-        solvedCount: game
-          ? Math.max(progress.length, Number(game.solved))
-          : undefined,
-        started: game
-          ? progress.length > 0 || Number(game.attempts) > 0
-          : undefined,
+        pluginType: t.pluginType ?? items[0]?.pluginType,
+        gameMode: t.gameMode ?? items[0]?.gameMode,
+        solvedCount: t.solvedCount,
+        started: written ? true : t.started,
         title: t.title,
         created: t.created,
         progress,
@@ -64,7 +82,8 @@ export function family({
           ...publicItem(q),
           cropFile: q.cropFile,
           subject:
-            courses.find((u: any) => u.id === q.unit)?.subject ?? q.subject,
+            courses.find((u: any) => u.id === q.unit)?.subject ??
+            subjectOfUnit(q.unit, q.pluginType, q.subject),
           guide: lastGuide(t.id, i),
           canExample:
             progress[i]?.correct === false &&
@@ -116,7 +135,13 @@ export function family({
       });
       const childId = current.id;
       const today = dateKey();
-      const snapshots = scope(childId).tasks(today);
+      const snapshots = loadActiveUnifiedTasks(
+        db,
+        childId,
+        scope(childId).tasks(today),
+        today,
+        !role,
+      );
       return c.json({
         locked: false as const,
         role: role ? ("child" as const) : ("parent" as const),
@@ -129,6 +154,19 @@ export function family({
         },
         children,
         childId,
+        islands: role
+          ? db
+              .prepare(
+                "SELECT mode,subject,clears,next_count AS nextCount FROM island_progress WHERE child=?",
+              )
+              .all(childId)
+              .map((item) => ({
+                mode: gameMode.parse(item.mode),
+                subject: drillType.parse(item.subject),
+                clears: Number(item.clears),
+                nextCount: Number(item.nextCount),
+              }))
+          : [],
         needsConfirmation: !role && !!current.needsConfirmation,
         today,
         pack: bank.kind,
@@ -179,28 +217,12 @@ export function family({
         if (role && role !== childId)
           return c.json({ error: "无权访问此档案" }, 403);
         const recent = c.req.valid("query").view === "recent";
-        const snapshots = scope(childId).tasks();
+        const snapshots = loadUnifiedTasks(db, childId, scope(childId).tasks());
         const papers = role
           ? []
-          : db
-              .prepare(
-                `SELECT id,child,body,created FROM papers WHERE child=?
-                  ${recent ? "AND EXISTS (SELECT 1 FROM json_each(papers.body) WHERE NOT json_extract(value,'$.archived') AND json_extract(value,'$.status') <> 'ignore')" : ""}
-                  ORDER BY created DESC`,
-              )
-              .all(childId)
-              .map((p) => {
-                const lines: PaperLine[] = JSON.parse(String(p.body));
-                return {
-                  id: String(p.id),
-                  child: childId,
-                  created: Number(p.created),
-                  total: lines.length,
-                  pending: lines.filter(
-                    (r) => !r.archived && r.status !== "ignore",
-                  ).length,
-                };
-              });
+          : paperProgress(db, childId)
+              .filter((p) => !recent || p.pending)
+              .map(({ owners, ...p }) => p);
         const reviews =
           role || recent
             ? []
@@ -220,7 +242,7 @@ export function family({
           .prepare("SELECT policy_json FROM children WHERE id=?")
           .get(childId);
         const growth = summarize(
-          snapshots,
+          toGrowthSnapshots(snapshots),
           courses,
           Date.now(),
           JSON.parse(String(settings?.policy_json)).examMode === true,
@@ -230,8 +252,11 @@ export function family({
               (t) =>
                 !role &&
                 t.day !== dateKey() &&
-                JSON.parse(t.progress).some(
-                  (p: { at: number }) => p.at >= Date.now() - 7 * 86400000,
+                t.progress.some(
+                  (p) =>
+                    p.at >= Date.now() - 7 * 86400000 ||
+                    (p.correction != null &&
+                      p.correction.at >= Date.now() - 7 * 86400000),
                 ),
             )
           : snapshots;

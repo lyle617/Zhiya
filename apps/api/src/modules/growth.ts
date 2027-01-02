@@ -85,17 +85,21 @@ export function growth({
       zValidator(
         "json",
         z.object({
+          childId: z.string().uuid().optional(),
           unit: z.string().min(1).max(100),
           dictation: z.boolean().default(false),
         }),
       ),
       (c) => {
-        const child = c.get("child");
-        if (!child) return c.json({ error: "请先进入孩子端" }, 403);
-        const { unit, dictation } = c.req.valid("json");
+        const { childId, unit, dictation } = c.req.valid("json");
+        const current = c.get("child");
+        const child = current ?? childId;
+        if (!child || (current && childId && current !== childId))
+          return c.json({ error: "请核对复习的孩子" }, 403);
         const profile = db
           .prepare("SELECT grade,term,policy_json FROM children WHERE id=?")
           .get(child);
+        if (!profile) throw new InputError("请核对孩子档案。");
         const list = tasks(child);
         const target = evaluateGrowth(
           list,

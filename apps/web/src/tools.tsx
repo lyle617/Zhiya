@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { send as request } from "./api";
+import { refreshFamily, send as request } from "./api";
+import { DictationReview } from "./PaperDictation";
 import { useRef, useState } from "react";
 import {
   Camera,
@@ -392,6 +393,7 @@ export function PhotoTool({
 }
 
 export function Receipt({
+  reviewSheet,
   upload,
   name,
   today,
@@ -400,6 +402,7 @@ export function Receipt({
   retry,
 }: {
   upload: (code: string) => void;
+  reviewSheet: (id: string) => void;
   name: string;
   today: string;
   task: Task;
@@ -426,29 +429,31 @@ export function Receipt({
   });
   return (
     <div className="stack">
-      <div className="line screen receipt-controls">
-        <div className="segments">
-          {["查看回执", "A4 打印预览"].map((label, i) => (
+      {task.origin !== "free_drill" && (
+        <div className="line screen receipt-controls">
+          <div className="segments">
+            {["查看回执", "A4 打印预览"].map((label, i) => (
+              <button
+                key={label}
+                aria-pressed={preview === !!i}
+                onClick={() => setPreview(!!i)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {preview && (
             <button
-              key={label}
-              aria-pressed={preview === !!i}
-              onClick={() => setPreview(!!i)}
+              className="primary"
+              disabled={!code.data || code.isFetching || code.isError}
+              onClick={() => window.print()}
             >
-              {label}
+              <Printer />
+              打印题目
             </button>
-          ))}
+          )}
         </div>
-        {preview && (
-          <button
-            className="primary"
-            disabled={!code.data || code.isFetching || code.isError}
-            onClick={() => window.print()}
-          >
-            <Printer />
-            打印题目
-          </button>
-        )}
-      </div>
+      )}
       {preview && (
         <div className="segments screen">
           {["护眼大字留白版", "紧凑标准版"].map((label, i) => (
@@ -469,7 +474,18 @@ export function Receipt({
           <button onClick={() => void code.refetch()}>重试</button>
         </p>
       )}
-      {preview && code.data && (
+      {task.kind === "print" && task.paperId && (
+        <div className="line tip screen">
+          <span>
+            已核对 {task.paperResolved ?? 0}/{task.items.length} 题 · 忽略{" "}
+            {task.paperIgnored ?? 0} 题 · 待补录 {task.paperMissing ?? 0} 题
+          </span>
+          <button className="soft" onClick={() => reviewSheet(task.paperId!)}>
+            {task.paperStatus === "graded" ? "查看原卷" : "继续核对"}
+          </button>
+        </div>
+      )}
+      {preview && code.data && !task.paperId && (
         <div className="line tip screen">
           <span>
             {task.paperStatus === "graded"
@@ -543,10 +559,20 @@ export function Receipt({
           <div className="line">
             <h2>{task.title}</h2>
             <span className="muted">
-              {task.started && "已开始 · "}完成{" "}
-              {task.solvedCount ?? task.progress.length}/{task.items.length}
+              {task.kind === "print"
+                ? "已核对 "
+                : task.written && !task.progress.length
+                  ? "已写 "
+                  : "完成 "}
+              {task.paperResolved ??
+                task.solvedCount ??
+                (task.progress.length || task.written || 0)}
+              /{task.items.length}
             </span>
           </div>
+          {task.written && !task.progress.length ? (
+            <DictationReview task={task} onChange={refreshFamily} />
+          ) : null}
           {task.items.map((item, i) => (
             <div className="print-row" key={i}>
               <p>
@@ -584,11 +610,13 @@ export function Receipt({
                   · 第 {item.guide.level} 步 · {item.guide.hint}
                 </p>
               )}
-              {task.progress[i]?.correct === false && !item.voice && (
-                <button className="soft screen" onClick={() => retry(i)}>
-                  核对错因与追练
-                </button>
-              )}
+              {task.origin !== "free_drill" &&
+                task.progress[i]?.correct === false &&
+                !item.voice && (
+                  <button className="soft screen" onClick={() => retry(i)}>
+                    核对错因与追练
+                  </button>
+                )}
               <details className="screen">
                 <summary>查看参考答案</summary>
                 {item.answer}　{item.explanation}
@@ -598,6 +626,8 @@ export function Receipt({
         </div>
       )}
       {!task.progress.length &&
+        !task.written &&
+        task.origin !== "free_drill" &&
         !task.started &&
         !task.solvedCount &&
         task.paperStatus !== "graded" &&

@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 export function migrate(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS student_logins (
+    child TEXT PRIMARY KEY REFERENCES children(id) ON DELETE CASCADE,
+    username TEXT NOT NULL UNIQUE, verifier TEXT NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS children(id TEXT PRIMARY KEY,name TEXT,grade INTEGER,term TEXT,minutes INTEGER,interests TEXT);
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY,value TEXT);
 CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,request TEXT);
@@ -264,6 +268,11 @@ CREATE TABLE IF NOT EXISTS drill_rounds (
  result_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_rounds_child ON drill_rounds(child_id,started_at);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS island_progress (
+    child TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL, subject TEXT NOT NULL, clears INTEGER NOT NULL,
+    next_count INTEGER NOT NULL, PRIMARY KEY(child,mode,subject)
+  )`);
   const columns = db.prepare("PRAGMA table_info(children)").all();
   if (!columns.some((c) => c.name === "needs_confirmation"))
     db.exec(
